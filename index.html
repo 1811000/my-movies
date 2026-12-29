@@ -4,33 +4,38 @@
 <meta charset="utf-8">
 <title>My movies</title>
 <meta name="description" content="Movies to watch, and the ones already watched.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
 <meta name="theme-color" content="#141414">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="My movies">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
 <style>
-:root{color-scheme:dark;--red:#c9101b;--soft:#b3b3b3}
+:root{color-scheme:dark;--red:#c9101b;--soft:#b3b3b3;--l:max(4vw,16px,env(safe-area-inset-left));--r:max(4vw,16px,env(safe-area-inset-right))}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
-html{scroll-behavior:smooth;scroll-padding-top:72px;-webkit-font-smoothing:antialiased}
-body{margin:0;min-height:100vh;background:#141414;color:#fff;font:16px/1.5 Figtree,system-ui,sans-serif}
-header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:4px 20px;padding:10px max(4vw,16px);background:#141414}
+html{scroll-padding:72px 0 16px;overscroll-behavior:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased}
+html:has(dialog[open]){overflow:hidden}
+body{margin:0;min-height:100dvh;background:#141414;color:#fff;font:16px/1.5 Figtree,system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 h1{margin:0;color:#ff3b45;font-size:24px;line-height:1.1;font-weight:800;letter-spacing:-.02em}
-header a{display:flex;align-items:center;min-height:44px;color:#e5e5e5;text-decoration:none}
-header a:hover{color:#fff;text-decoration:underline;text-underline-offset:5px}
-#syncBtn{padding:0;background:none;color:#e5e5e5;font-weight:400}
-#syncBtn:hover{color:#fff;text-decoration:underline;text-underline-offset:5px}
-#add{margin-left:auto}
 button,input{font:inherit}
 button{min-height:44px;padding:0 18px;border:0;border-radius:4px;background:#3a3a3a;color:#fff;font-weight:600;cursor:pointer}
-button:hover{background:#4a4a4a}
 button:disabled{opacity:.55;cursor:default}
-.red{background:var(--red)}.red:hover{background:#e21925}
-.white{background:#fff;color:#141414}.white:hover{background:#dcdcdc}
+button:active:not(:disabled){filter:brightness(1.25)}
+li button:active .pic{filter:brightness(.75)}
+.red{background:var(--red)}
+.white{background:#fff;color:#141414}
+.white:active:not(:disabled){filter:brightness(.8)}
 :focus-visible{outline:3px solid #fff;outline-offset:3px}
-#hero{position:relative;display:flex;align-items:flex-end;height:clamp(300px,52vh,520px);padding:0 max(4vw,16px) 32px;overflow:hidden;background:#3d0b10}
+nav button{display:flex;align-items:center;justify-content:center;background:none;color:var(--soft);white-space:nowrap}
+nav button[aria-current]{color:#ff5a63}
+nav svg{flex:none;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#hero{position:relative;display:flex;align-items:flex-end;height:clamp(300px,52dvh,520px);padding:0 var(--r) 32px var(--l);overflow:hidden;background:#3d0b10}
 #hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%}
 #hero::after{content:"";position:absolute;inset:0;background:linear-gradient(#14141400 25%,#141414f2)}
 #hero #heroPoster{position:relative;z-index:1;inset:auto;flex:none;width:auto;height:min(78%,340px);aspect-ratio:2/3;margin-right:24px;border-radius:4px;object-position:center}
@@ -39,19 +44,16 @@ button:disabled{opacity:.55;cursor:default}
 #hero p{margin:0}
 #hero h2{margin:0 0 16px;font-size:clamp(32px,6vw,52px);line-height:1.05;font-weight:800;letter-spacing:-.02em;text-wrap:balance;overflow-wrap:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 #hero button{margin:0 6px 0 0}
-#status{margin:0;padding:clamp(48px,12vh,120px) max(4vw,16px) 32px;color:#e5e5e5;font-size:20px}
-section{padding:28px max(4vw,16px) 8px}
+#status{margin:0 0 16px;color:#e5e5e5;font-size:20px}
+section{padding:28px var(--r) 8px var(--l)}
 section h2{margin:0 0 12px;font-size:21px;line-height:1.2}
 ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(100px,26vw,170px),1fr));gap:18px 10px}
 li button{display:block;width:100%;padding:0;background:none;text-align:left;font-weight:400}
-li button:hover{background:none}
 .pic{position:relative;display:flex;align-items:flex-end;aspect-ratio:2/3;padding:12px;overflow:hidden;border-radius:4px;background:#2b2b2b;font-size:18px;line-height:1.15;font-weight:800;overflow-wrap:anywhere}
 .pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .name{display:block;margin-top:8px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
 time{display:block;color:var(--soft);font-size:14px}
-#tile .pic{align-items:center;justify-content:center;background:none;border:1px dashed #8a8a8a;color:#d6d6d6;font-size:16px;font-weight:600}
-#tile button:hover .pic{border-color:#fff;color:#fff}
-dialog{width:min(460px,calc(100% - 32px));max-height:calc(100% - 32px);padding:24px;border:0;border-radius:8px;background:#222;color:#fff}
+dialog{width:min(460px,calc(100% - 32px));max-height:calc(100dvh - 32px);padding:24px;border:0;border-radius:8px;background:#222;color:#fff;overscroll-behavior:contain}
 dialog::backdrop{background:#000c}
 dialog h2{margin:0 0 18px;font-size:24px;line-height:1.2}
 label{display:block;font-weight:600}
@@ -66,7 +68,7 @@ label{display:block;font-weight:600}
 #choices button[aria-pressed=true]{outline:3px solid #ff3b45;outline-offset:1px}
 #choices img{display:block;width:100%;height:100%;object-fit:cover}
 #syncDialog p{margin:0 0 14px}
-#myCode{display:block;margin:0 0 14px;padding:14px;border-radius:4px;background:#333;font:700 20px/1.3 ui-monospace,Consolas,monospace;text-align:center;overflow-wrap:anywhere;user-select:all}
+#myCode{display:block;margin:0 0 14px;padding:14px;border-radius:4px;background:#333;font:700 20px/1.3 ui-monospace,Consolas,monospace;text-align:center;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
 #code{text-transform:uppercase;margin-bottom:10px}
 #syncErr{color:#ff9a9f}
 #syncErr:empty{display:none}
@@ -77,37 +79,78 @@ label{display:block;font-weight:600}
 #err:empty{display:none}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 #remove{margin-left:auto;padding:0 8px;background:none;color:#ff9a9f;text-decoration:underline}
-#toast{position:fixed;z-index:3;bottom:16px;left:16px;right:16px;max-width:460px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px;padding:8px 8px 8px 18px;border-radius:6px;background:#fff;color:#141414;overflow-wrap:anywhere}
+#toast{position:fixed;z-index:3;bottom:16px;left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));max-width:460px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px;padding:8px 8px 8px 18px;border-radius:6px;background:#fff;color:#141414;overflow-wrap:anywhere}
 #undo{flex:none}
-footer{height:96px}
-@media(max-width:520px){header{flex-wrap:wrap;padding-bottom:4px}h1{order:-2;flex:1 0 calc(100% - 160px)}#add{order:-1}html{scroll-padding-top:120px}#hero{flex-direction:column;align-items:flex-start;height:auto;padding-top:24px;padding-bottom:20px}#hero #heroPoster{height:250px;margin:0 0 16px}}
+@media(min-width:800px){
+header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:32px;padding:calc(10px + env(safe-area-inset-top)) var(--r) 10px var(--l);background:#141414}
+nav{display:flex;gap:4px}
+nav button{gap:8px;padding:0 12px}
+body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+}
+@media(max-width:799.98px){
+html{scroll-padding:calc(env(safe-area-inset-top) + 16px) 0 calc(72px + env(safe-area-inset-bottom))}
+body{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+body::before{content:"";position:fixed;z-index:2;top:0;left:0;right:0;height:env(safe-area-inset-top);background:#0009}
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+nav{position:fixed;z-index:2;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);border-top:1px solid #383838;background:#1f1f1f}
+nav button{flex-direction:column;gap:2px;min-height:58px;padding:0;border-radius:0;font-size:12px}
+nav button:focus-visible{outline-offset:-4px}
+#hero{padding-top:calc(24px + env(safe-area-inset-top))}
+#hero[hidden]+section,#watched-list section{padding-top:calc(24px + env(safe-area-inset-top))}
+#hero[hidden]+section h2,#watched-list h2{margin-bottom:20px;font-size:34px;font-weight:800;letter-spacing:-.02em}
+#toast{bottom:calc(67px + env(safe-area-inset-bottom))}
+dialog{position:fixed;z-index:4;inset:auto 0 0;width:100%;max-width:none;max-height:calc(100dvh - env(safe-area-inset-top) - 16px);margin:0;padding:0 max(20px,env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));border-radius:18px 18px 0 0;translate:0 100%}
+dialog[open]{translate:0 0}
+dialog:not([open]){pointer-events:none}
+dialog h2{position:sticky;z-index:1;top:0;margin-bottom:12px;padding:28px 0 6px;background:#222;cursor:grab;touch-action:none}
+dialog h2::before{content:"";position:absolute;top:8px;left:calc(50% - 20px);width:40px;height:5px;border-radius:3px;background:#666}
+#saveBtn{width:100%}
+}
+@media(max-width:520px){#hero{flex-direction:column;align-items:flex-start;height:auto;padding-bottom:20px}#hero #heroPoster{height:250px;margin:0 0 16px}}
+@media(hover:hover){
+button:hover{background:#4a4a4a}
+.red:hover{background:#e21925}
+.white:hover{background:#dcdcdc}
+li button:hover,nav button:hover,#remove:hover,#stop:hover{background:none}
+nav button:not([aria-current]):hover{color:#fff}
+}
 @media(prefers-reduced-motion:no-preference){
-.pic{transition:transform .18s ease-out}
-li button:hover .pic{transform:scale(1.04)}
+.pic{transition:transform .2s ease-out}
 button:active:not(:disabled){transform:scale(.97)}
 }
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media(prefers-reduced-motion:no-preference) and (hover:hover){li button:hover .pic{transform:scale(1.04)}}
+@media(prefers-reduced-motion:no-preference) and (max-width:799.98px){
+/* @starting-style gives the slide in, the discrete transitions keep the sheet drawn while it slides out. */
+dialog{transition:translate .24s ease-out,overlay .24s,display .24s;transition-behavior:allow-discrete}
+dialog::backdrop{transition:background-color .24s,overlay .24s,display .24s;transition-behavior:allow-discrete}
+dialog:not([open])::backdrop{background:#0000}
+@starting-style{dialog[open]{translate:0 100%}dialog[open]::backdrop{background:#0000}}
+}
 </style>
 </head>
 <body>
 <header>
 <h1>My movies</h1>
-<a href="#to-watch">To watch</a>
-<a href="#watched-list">Watched</a>
-<button id="syncBtn" disabled>Sync</button>
-<button id="add" class="red" disabled>Add movie</button>
+<nav aria-label="Main">
+<button id="tabTodo" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>To watch</span></button>
+<button id="add" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Add</span></button>
+<button id="tabSeen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span>Watched</span></button>
+<button id="syncBtn" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4l2 2m0-5v5h-5M20 13a8 8 0 0 1-14 4l-2-2m0 5v-5h5"/></svg><span id="syncLabel">Sync</span></button>
+</nav>
 </header>
 <main>
+<div id="to-watch">
 <div id="hero" hidden>
 <img id="heroImg" alt="">
 <img id="heroPoster" alt="">
 <div><p>Up next</p><h2 id="heroTitle"></h2><button id="heroDone" class="white">Mark watched</button><button id="heroEdit">Edit</button></div>
 </div>
-<p id="status" role="status">Loading your movies…</p>
-<section id="to-watch"><h2>To watch</h2><ul id="todo"><li id="tile"><button id="addTile" disabled><span class="pic">Add movie</span></button></li></ul></section>
-<section id="watched-list"><h2>Watched</h2><p id="noneSeen" style="color:var(--soft);margin:0">Movies you’ve watched will show up here.</p><ul id="seen"></ul></section>
+<section><h2 id="todoHead">To watch</h2><p id="status" role="status">Loading your movies…</p><button id="addFirst" class="red" hidden>Add movie</button><ul id="todo"></ul></section>
+</div>
+<div id="watched-list" hidden>
+<section><h2>Watched</h2><p id="noneSeen" style="color:var(--soft);margin:0">Movies you’ve watched will show up here.</p><ul id="seen"></ul></section>
+</div>
 </main>
-<footer></footer>
 <dialog id="dialog" aria-labelledby="dialogHead">
 <form id="form">
 <h2 id="dialogHead"></h2>
@@ -215,11 +258,11 @@ function sync() {
     try {
       let on;
       while (again) { again = false; on = await syncOnce(); }
-      $('syncBtn').textContent = on ? 'Sync on' : 'Sync';
+      $('syncLabel').textContent = on ? 'Sync on' : 'Sync';
       $('syncState').textContent = on ? 'Up to date.' : '';
     } catch (e) {
       console.error(e);
-      $('syncBtn').textContent = 'Sync paused';
+      $('syncLabel').textContent = 'Sync paused';
       $('syncState').textContent = (e.known ? e.message : 'Can’t connect.') + ' Your changes are safe here and will sync later.';
     } finally { syncing = null; }
   })();
@@ -307,7 +350,8 @@ function render(movies) {
     setImage($('heroPoster'), hero.photo);
   }
   $('noneSeen').hidden = count.seen > 0;
-  $('status').hidden = !!hero;
+  $('status').hidden = $('addFirst').hidden = !!hero;
+  $('todoHead').hidden = !!hero && count.todo === 1;
   $('status').textContent = count.seen ? 'All watched. What’s next?' : 'Add the first movie you want to see.';
 }
 
@@ -358,7 +402,7 @@ function openDialog(id) {
   $('photoHint').hidden = !!movie;
   pick(movie?.photo || null);
   $('dialog').showModal();
-  $('title').focus();
+  $('title').focus({ preventScroll: true });
 }
 
 // Shrinks a photo from this device and saves it as a JPEG.
@@ -473,16 +517,63 @@ $('copy').onclick = async () => {
 };
 $('stop').onclick = () => trySync($('stop'), async () => { await store('readwrite', s => s.delete(SYNC)); await showSync(); sync(); });
 $('heroEdit').onclick = () => openDialog(hero.id);
-$('add').onclick = $('addTile').onclick = () => openDialog();
-$('cancel').onclick = () => $('dialog').close();
+$('add').onclick = $('addFirst').onclick = () => openDialog();
+
+// Each screen keeps its own scroll position.
+const scrolls = { todo: 0, seen: 0 };
+let shown = 'todo';
+function show(name) {
+  scrolls[shown] = scrollY;
+  shown = name;
+  for (const [key, tab, screen] of [['todo', 'tabTodo', 'to-watch'], ['seen', 'tabSeen', 'watched-list']]) {
+    $(screen).hidden = key !== name;
+    if (key === name) $(tab).setAttribute('aria-current', 'page'); else $(tab).removeAttribute('aria-current');
+  }
+  scrollTo(0, scrolls[name]);
+}
+$('tabTodo').onclick = () => show('todo');
+$('tabSeen').onclick = () => show('seen');
+
+// Closing by hand waits for a save to finish.
+const saving = d => busy && d === $('dialog');
+const dismiss = d => { if (!saving(d)) d.close(); };
+$('cancel').onclick = () => dismiss($('dialog'));
+const phone = matchMedia('(max-width:799.98px)');
+for (const d of [$('dialog'), $('syncDialog')]) {
+  const head = d.querySelector('h2');
+  const outside = e => { const r = d.getBoundingClientRect(); return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
+  let from = null, since, backdrop = false;
+  d.onpointerdown = e => backdrop = outside(e);
+  // Both ends outside, so a text selection dragged off the sheet doesn't close it.
+  d.onclick = e => { if (backdrop && outside(e)) dismiss(d); };
+  d.oncancel = e => { if (saving(d)) e.preventDefault(); };
+  d.onkeydown = e => { if (e.key === 'Escape' && saving(d)) e.preventDefault(); };
+  head.onpointerdown = e => {
+    if (!phone.matches || !e.isPrimary || e.button || saving(d)) return;
+    from = e.clientY;
+    since = e.timeStamp;
+    d.style.transition = 'none';
+    head.setPointerCapture(e.pointerId);
+  };
+  head.onpointermove = e => { if (from !== null) d.style.translate = `0 ${Math.max(0, e.clientY - from)}px`; };
+  head.onpointerup = head.onpointercancel = e => {
+    if (from === null) return;
+    const far = e.clientY - from, quick = far > 20 && far / (e.timeStamp - since) > .5;
+    from = null;
+    d.style.transition = d.style.translate = '';
+    if (e.type === 'pointerup' && (far > 90 || quick)) dismiss(d);
+  };
+}
 $('dialog').onclose = () => { session++; if (document.activeElement === document.body) $('add').focus(); };
 // Picks up changes made in another tab or on another device.
 const update = () => { if (!document.hidden) { refresh().catch(console.error); sync(); } };
 document.onvisibilitychange = window.ononline = update;
 setInterval(update, 30000);
 
-refresh().then(() => { $('add').disabled = $('addTile').disabled = $('syncBtn').disabled = false; sync(); })
+refresh().then(() => { $('add').disabled = $('syncBtn').disabled = false; sync(); })
   .catch(e => { console.error(e); $('status').textContent = 'This browser can’t save movies. Private browsing may be on.'; });
+// Opens the app without internet.
+navigator.serviceWorker?.register('sw.js').catch(console.error);
 }
 </script>
 </body>
