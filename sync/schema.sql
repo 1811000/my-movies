@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS lists (id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS movies (list TEXT NOT NULL, id TEXT NOT NULL, data TEXT, seq INTEGER NOT NULL, PRIMARY KEY (list, id));
+CREATE UNIQUE INDEX IF NOT EXISTS movies_seq ON movies (seq);
+CREATE INDEX IF NOT EXISTS movies_list_seq ON movies (list, seq);

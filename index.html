@@ -20,6 +20,8 @@ header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:4px 2
 h1{margin:0;color:#ff3b45;font-size:24px;line-height:1.1;font-weight:800;letter-spacing:-.02em}
 header a{display:flex;align-items:center;min-height:44px;color:#e5e5e5;text-decoration:none}
 header a:hover{color:#fff;text-decoration:underline;text-underline-offset:5px}
+#syncBtn{padding:0;background:none;color:#e5e5e5;font-weight:400}
+#syncBtn:hover{color:#fff;text-decoration:underline;text-underline-offset:5px}
 #add{margin-left:auto}
 button,input{font:inherit}
 button{min-height:44px;padding:0 18px;border:0;border-radius:4px;background:#3a3a3a;color:#fff;font-weight:600;cursor:pointer}
@@ -53,7 +55,7 @@ dialog{width:min(460px,calc(100% - 32px));max-height:calc(100% - 32px);padding:2
 dialog::backdrop{background:#000c}
 dialog h2{margin:0 0 18px;font-size:24px;line-height:1.2}
 label{display:block;font-weight:600}
-#title{display:block;width:100%;min-height:48px;margin:6px 0 18px;padding:0 14px;border:1px solid #8a8a8a;border-radius:4px;background:#333;color:#fff}
+#title,#code{display:block;width:100%;min-height:48px;margin:6px 0 18px;padding:0 14px;border:1px solid #8a8a8a;border-radius:4px;background:#333;color:#fff}
 #photoRow{display:flex;align-items:center;gap:16px;margin-bottom:14px}
 #preview{flex:none;width:80px;height:120px;border-radius:4px;object-fit:cover;background:#3a3a3a}
 #photoRow button{margin:0 4px 6px 0;padding:0 14px}
@@ -63,6 +65,12 @@ label{display:block;font-weight:600}
 #choices button{min-height:0;padding:0;aspect-ratio:2/3;overflow:hidden}
 #choices button[aria-pressed=true]{outline:3px solid #ff3b45;outline-offset:1px}
 #choices img{display:block;width:100%;height:100%;object-fit:cover}
+#syncDialog p{margin:0 0 14px}
+#myCode{display:block;margin:0 0 14px;padding:14px;border-radius:4px;background:#333;font:700 20px/1.3 ui-monospace,Consolas,monospace;text-align:center;overflow-wrap:anywhere;user-select:all}
+#code{text-transform:uppercase;margin-bottom:10px}
+#syncErr{color:#ff9a9f}
+#syncErr:empty{display:none}
+#stop{margin-left:auto;padding:0 8px;background:none;color:#ff9a9f;text-decoration:underline}
 .check{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}
 #watched{width:22px;height:22px;margin:0;accent-color:#e21925}
 #err{margin:8px 0 0;color:#ff9a9f}
@@ -86,6 +94,7 @@ button:active:not(:disabled){transform:scale(.97)}
 <h1>My movies</h1>
 <a href="#to-watch">To watch</a>
 <a href="#watched-list">Watched</a>
+<button id="syncBtn" disabled>Sync</button>
 <button id="add" class="red" disabled>Add movie</button>
 </header>
 <main>
@@ -111,10 +120,27 @@ button:active:not(:disabled){transform:scale(.97)}
 <div class="actions"><button id="saveBtn" class="red">Save</button><button id="cancel" type="button">Cancel</button><button id="remove" type="button">Remove</button></div>
 </form>
 </dialog>
+<dialog id="syncDialog" aria-labelledby="syncHead">
+<h2 id="syncHead">Sync your devices</h2>
+<div id="syncOff">
+<p>Keep the same list on your phone and laptop. Start on one device, then enter its code on the other.</p>
+<button id="start" class="red">Start syncing</button>
+<form id="join" style="margin-top:24px"><label for="code">Already have a code?</label><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" placeholder="XXXX-XXXX-XXXX-XXXX"><button>Use this code</button></form>
+</div>
+<div id="syncOn">
+<p>On your other device, open My movies, tap Sync and enter this code:</p>
+<output id="myCode"></output>
+<p>Keep it private. Anyone with this code can see and change your list.</p>
+<p id="syncState" role="status"></p>
+</div>
+<p id="syncErr" role="alert" style="margin-top:12px"></p>
+<div class="actions"><button id="syncClose">Close</button><button id="copy">Copy code</button><button id="stop">Stop on this device</button></div>
+</dialog>
 <div id="toast" hidden><span id="msg" role="status"></span><button id="undo" class="red">Undo</button></div>
 <script>
 {
 const PHOTO_API = 'https://dailyjoy-push.asser1811.workers.dev/photo';
+const SYNC_API = 'https://my-movies-sync.asser1811.workers.dev';
 const $ = id => document.getElementById(id);
 const rows = new Map();
 let hero, editing = null, picked = null, busy = false, session = 0, undo, timer;
@@ -134,9 +160,97 @@ async function store(mode, run) {
   });
 }
 const get = id => store('readonly', s => s.get(id));
-const put = async movie => { await store('readwrite', s => s.put(movie)); await refresh(); };
-const remove = async id => { await store('readwrite', s => s.delete(id)); await refresh(); };
-const refresh = async () => render(await store('readonly', s => s.getAll()));
+const records = () => store('readonly', s => s.getAll());
+// dirty marks a change that the other devices don't have yet; a removed movie waits as a marker until they do.
+const change = async record => { await store('readwrite', s => s.put({ ...record, dirty: crypto.randomUUID() })); await refresh(); sync(); };
+const put = change;
+const remove = id => change({ id, deleted: true });
+// The sync code and position sit beside the movies under this id, so both change together.
+const SYNC = '_sync';
+const refresh = async () => render((await records()).filter(r => r.id !== SYNC && !r.deleted));
+
+const SYNC_ERRORS = { no_list: 'No list has that code. Check it and try again.', busy: 'Too many tries. Wait a minute, then try again.', full: 'Your synced list is full. Remove some movies first.', no_room: 'No more synced lists can be made.' };
+async function syncApi(path, body) {
+  const res = await fetch(SYNC_API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
+  const data = await res.json();
+  if (!res.ok) throw Object.assign(Error(SYNC_ERRORS[data.error] || 'Syncing isn’t working right now.'), { known: true });
+  return data;
+}
+
+async function syncOnce() {
+  for (;;) {
+    const all = await records(), me = all.find(r => r.id === SYNC);
+    if (!me) return false;
+    const waiting = all.filter(r => r.dirty), sent = waiting.slice(0, 4);
+    const got = await syncApi('/sync', { code: me.code, since: me.cursor, changes: sent.map(({ id, title, watchedAt, photo, added, deleted }) => ({ id, movie: deleted ? null : { title, watchedAt, photo, added } })) });
+    // One transaction, so a change made meanwhile is never overwritten or marked as sent.
+    await store('readwrite', s => {
+      const q = s.get(SYNC);
+      q.onsuccess = () => {
+        if (q.result?.code !== me.code) return;
+        s.put({ ...me, cursor: got.cursor });
+        for (const { id, dirty } of sent) {
+          const now = s.get(id);
+          now.onsuccess = () => {
+            if (now.result?.dirty !== dirty) return;
+            if (now.result.deleted) s.delete(id); else s.put({ ...now.result, dirty: null });
+          };
+        }
+        for (const { id, movie } of got.changes) {
+          const now = s.get(id);
+          now.onsuccess = () => { if (!now.result?.dirty) { if (movie) s.put({ ...movie, id }); else s.delete(id); } };
+        }
+      };
+      return q;
+    });
+    if (got.changes.length) await refresh();
+    if (!got.more && waiting.length === sent.length) return true;
+  }
+}
+
+let syncing = null, again = false;
+function sync() {
+  again = true;
+  return syncing ??= (async () => {
+    try {
+      let on;
+      while (again) { again = false; on = await syncOnce(); }
+      $('syncBtn').textContent = on ? 'Sync on' : 'Sync';
+      $('syncState').textContent = on ? 'Up to date.' : '';
+    } catch (e) {
+      console.error(e);
+      $('syncBtn').textContent = 'Sync paused';
+      $('syncState').textContent = (e.known ? e.message : 'Can’t connect.') + ' Your changes are safe here and will sync later.';
+    } finally { syncing = null; }
+  })();
+}
+
+async function showSync() {
+  const me = await get(SYNC);
+  $('syncOff').hidden = !!me;
+  $('syncOn').hidden = $('copy').hidden = $('stop').hidden = !me;
+  $('myCode').textContent = me ? me.code.match(/.{4}/g).join('-') : '';
+}
+
+async function link(code) {
+  const all = await records();
+  await store('readwrite', s => {
+    for (const r of all) if (r.deleted) s.delete(r.id); else s.put({ ...r, dirty: crypto.randomUUID() });
+    return s.put({ id: SYNC, code, cursor: 0 });
+  });
+  navigator.storage?.persist?.();
+  $('syncState').textContent = 'Syncing…';
+  await showSync();
+  sync();
+}
+
+async function trySync(button, run) {
+  button.disabled = true;
+  $('syncErr').textContent = '';
+  try { await run(); }
+  catch (e) { console.error(e); $('syncErr').textContent = e.known ? e.message : 'Can’t connect. Check your internet and try again.'; }
+  finally { button.disabled = false; }
+}
 
 function toast(text, undoWrite) {
   undo = undoWrite;
@@ -254,7 +368,7 @@ async function toJpeg(file) {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const scale = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -319,7 +433,8 @@ $('form').onsubmit = async e => {
 };
 
 $('remove').onclick = async () => {
-  const movie = rows.get(editing).movie;
+  const movie = rows.get(editing)?.movie;
+  if (!movie) return $('dialog').close();
   try { await remove(movie.id); $('dialog').close(); toast('Removed ' + movie.title, () => put(movie)); }
   catch (e) { console.error(e); $('err').textContent = 'That didn’t work. Please try again.'; }
 };
@@ -336,14 +451,37 @@ $('undo').onclick = async () => {
   catch (e) { console.error(e); toast('Undo didn’t save. Please try again.', undo); }
 };
 
+$('syncBtn').onclick = async () => { $('syncErr').textContent = $('code').value = ''; await showSync(); $('syncDialog').showModal(); sync(); };
+$('syncClose').onclick = () => $('syncDialog').close();
+$('start').onclick = () => trySync($('start'), async () => {
+  const code = [...crypto.getRandomValues(new Uint8Array(16))].map(b => '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[b & 31]).join('');
+  await syncApi('/create', { code });
+  await link(code);
+});
+$('join').onsubmit = e => {
+  e.preventDefault();
+  trySync($('join').querySelector('button'), async () => {
+    const code = $('code').value.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+    if (code.length !== 16) throw Object.assign(Error('The code has 16 letters and numbers.'), { known: true });
+    await syncApi('/sync', { code, since: Number.MAX_SAFE_INTEGER, changes: [] });
+    await link(code);
+  });
+};
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('myCode').textContent); $('syncState').textContent = 'Code copied.'; }
+  catch { $('syncState').textContent = 'Can’t copy here. Select the code instead.'; }
+};
+$('stop').onclick = () => trySync($('stop'), async () => { await store('readwrite', s => s.delete(SYNC)); await showSync(); sync(); });
 $('heroEdit').onclick = () => openDialog(hero.id);
 $('add').onclick = $('addTile').onclick = () => openDialog();
 $('cancel').onclick = () => $('dialog').close();
 $('dialog').onclose = () => { session++; if (document.activeElement === document.body) $('add').focus(); };
-// Picks up changes made in another tab.
-document.onvisibilitychange = () => { if (!document.hidden) refresh().catch(console.error); };
+// Picks up changes made in another tab or on another device.
+const update = () => { if (!document.hidden) { refresh().catch(console.error); sync(); } };
+document.onvisibilitychange = window.ononline = update;
+setInterval(update, 30000);
 
-refresh().then(() => $('add').disabled = $('addTile').disabled = false)
+refresh().then(() => { $('add').disabled = $('addTile').disabled = $('syncBtn').disabled = false; sync(); })
   .catch(e => { console.error(e); $('status').textContent = 'This browser can’t save movies. Private browsing may be on.'; });
 }
 </script>
