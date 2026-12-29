@@ -99,7 +99,7 @@ nav button:focus-visible{outline-offset:-4px}
 #hero[hidden]+section,#watched-list section{padding-top:calc(24px + env(safe-area-inset-top))}
 #hero[hidden]+section h2,#watched-list h2{margin-bottom:20px;font-size:34px;font-weight:800;letter-spacing:-.02em}
 #toast{bottom:calc(67px + env(safe-area-inset-bottom))}
-dialog{position:fixed;z-index:4;inset:auto 0 0;width:100%;max-width:none;max-height:calc(100dvh - env(safe-area-inset-top) - 16px);margin:0;padding:0 max(20px,env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));border-radius:18px 18px 0 0;translate:0 100%}
+dialog{position:fixed;z-index:4;inset:auto 0 var(--kb,0px);width:100%;max-width:none;max-height:calc(var(--seen,100dvh) - env(safe-area-inset-top) - 16px);margin:0;padding:0 max(20px,env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));border-radius:18px 18px 0 0;translate:0 100%}
 dialog[open]{translate:0 0}
 dialog:not([open]){pointer-events:none}
 dialog h2{position:sticky;z-index:1;top:0;margin-bottom:12px;padding:28px 0 6px;background:#222;cursor:grab;touch-action:none}
@@ -572,6 +572,17 @@ setInterval(update, 30000);
 
 refresh().then(() => { $('add').disabled = $('syncBtn').disabled = false; sync(); })
   .catch(e => { console.error(e); $('status').textContent = 'This browser can’t save movies. Private browsing may be on.'; });
+// The iPhone keyboard covers the page instead of shrinking it, so sheets are lifted to sit on top of it.
+const liftSheets = () => {
+  const { height, offsetTop, scale } = visualViewport, covered = scale > 1.01 ? 0 : Math.round(innerHeight - height - offsetTop);
+  const css = document.documentElement.style;
+  if (covered < 80) { css.removeProperty('--kb'); css.removeProperty('--seen'); return; }
+  css.setProperty('--kb', covered + 'px');
+  css.setProperty('--seen', height + 'px');
+  if (document.activeElement.matches('dialog input')) document.activeElement.scrollIntoView({ block: 'nearest' });
+};
+visualViewport.onresize = visualViewport.onscroll = liftSheets;
+
 // Opens the app without internet.
 navigator.serviceWorker?.register('sw.js').catch(console.error);
 }
