@@ -14,8 +14,10 @@ A movie list for the iPhone Home Screen: https://1811000.github.io/my-movies/ (G
 | `sw.js` | opens offline, keeps posters already seen |
 | `sync/` | the Cloudflare Worker `my-movies-sync`. Merging does not deploy it |
 
-**Storage, never rename:** IndexedDB `my-movies`, store `movies`: `{ id, title, watchedAt, photo, added, extra: { imdb, rating, note, pin }, info, dirty }`. `info` is a copy of the film's details and is not synced; `_sync` holds the sync code. `localStorage` `my-movies.prefs` holds sorting and recent searches.
+**Storage, never rename:** IndexedDB `my-movies`, store `movies`: `{ id, title, watchedAt, photo, added, extra: { imdb, rating, note, pin }, info, dirty }`. `info` is a copy of the film's details and is not synced; `_sync` holds the sync code. `localStorage` `my-movies.prefs` holds the theme, sorting and recent searches.
 
 Movie details and posters come from Cinemeta (Stremio's public library, no key). Photos for movies it doesn't know come from the shared `dailyjoy-push` Worker (`/photo`).
+
+Themes: one `[data-theme=…]` line of colours at the top of `app.css` and one name in `THEMES` in `app.js`. Use the colour names, never a fixed colour, except for text on pictures.
 
 Tests: `node --test tests/logic.test.mjs tests/app.test.mjs sync/worker.test.mjs` (the app tests need Playwright).

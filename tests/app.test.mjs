@@ -179,3 +179,12 @@ test('a newly added icon starts from a backup', async () => {
   await p.waitForSelector('#hero:visible'); assert.equal(await p.innerText('#heroTitle'), 'Jaws');
   await p.done();
 });
+test('a theme is chosen in Settings and stays', async () => {
+  const p = await open({ saved: [old('Heat', 1)] });
+  await p.click('#settings'); await p.click('.line:has-text("Theme")'); await p.click('[data-pick=ocean]');
+  assert.equal(await p.getAttribute('[data-pick=ocean]', 'aria-pressed'), 'true');
+  await p.keyboard.press('Escape'); assert.match(await p.innerText('.line:has-text("Theme")'), /Ocean/);
+  await p.reload(); await p.waitForSelector('#search:enabled');
+  assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(5, 22, 38)');
+  await p.done();
+});

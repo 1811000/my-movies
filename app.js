@@ -485,6 +485,7 @@ function dropLayer(l) {
   layers.splice(i, 1);
   l.node.inert = true;
   (layers.at(-1)?.node || $('app')).inert = false;
+  layers.at(-1)?.again?.();
   if (l.before?.isConnected && l.before !== document.body) l.before.focus({ preventScroll: true });
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') layers.at(-1)?.close(); });
@@ -669,7 +670,8 @@ function openMovie(x, source) {
     const bits = [f?.year, length(f?.mins), f?.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · ');
     const meta = el('p', { class: 'meta' }, f?.rating ? el('span', { class: 'gold', text: '★ ' + f.rating.toFixed(1) + (bits ? ' · ' : '') }) : null, bits);
     head.replaceChildren(name, meta);
-    if (f?.logo && norm(f.name) === norm(v.title)) {
+    if (f?.logo && themeNow() !== 'daylight' && norm(f.name) === norm(v.title)) {
+      // Film logos are mostly white, so the light theme keeps the written title.
       const logo = el('img', { class: 'logo', alt: v.title });
       logo.onload = () => name.replaceWith(logo);
       logo.src = f.logo;
@@ -795,7 +797,7 @@ function openTrailer(title, yt) {
 /* ---------- search and add ---------- */
 function openSearch() {
   const input = el('input', { type: 'search', placeholder: 'Any movie', 'aria-label': 'Search movies', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'search', maxlength: '200' });
-  const cancel = el('button', { class: 'text-btn', text: 'Done', style: 'color:#fff;font-size:17px' }), body = el('div', { class: 'scroll' });
+  const cancel = el('button', { class: 'text-btn', text: 'Done', style: 'color:var(--ink);font-size:17px' }), body = el('div', { class: 'scroll' });
   const node = el('div', { class: 'layer find', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Search' }, el('div', { class: 'find-top' }, el('div', { class: 'find-box' }, icon('search'), input), cancel), body);
   const close = () => { if (!layers.includes(l)) return; input.blur(); dropLayer(l); move(node, [{ opacity: 1 }, { opacity: 0 }], 200, 'ease').onfinish = () => node.remove(); };
   const l = pushLayer(node, { close });
@@ -947,13 +949,36 @@ function openStats(year) {
   });
 }
 
+/* ---------- themes: each device keeps its own ---------- */
+const THEMES = { midnight: 'Midnight', popcorn: 'Popcorn', ocean: 'Ocean', forest: 'Forest', velvet: 'Velvet', sunset: 'Sunset', noir: 'Noir', daylight: 'Daylight' };
+const themeNow = () => THEMES[prefs.theme] ? prefs.theme : 'midnight';
+function setTheme(name) {
+  prefs.theme = name;
+  keep();
+  document.documentElement.dataset.theme = name;
+  document.querySelector('meta[name=theme-color]').content = name === 'daylight' ? '#4b1fae' : getComputedStyle(document.body).backgroundColor;
+}
+function openThemes() {
+  openSheet('Theme', box => {
+    const grid = el('div', { class: 'themes' });
+    const draw = () => { for (const b of grid.children) b.setAttribute('aria-pressed', b.dataset.pick === themeNow()); };
+    grid.append(...Object.entries(THEMES).map(([k, name]) => el('button', { 'data-pick': k, onclick: () => { tick(); setTheme(k); draw(); } },
+      el('span', { class: 'mini-app', 'data-theme': k, 'aria-hidden': 'true' }, el('b'), el('i'), el('i'), el('i'), el('u')), name)));
+    draw();
+    box.append(grid);
+  });
+}
+
 /* ---------- settings, sync and backup ---------- */
 function openSettings() {
   openSheet('Settings', (box, close) => {
     const row = (ic, label, run, side) => el('button', { class: 'line', onclick: run }, icon(ic), el('span', { text: label }), side || icon('next'));
+    const themeSide = el('span', { class: 'soft', text: THEMES[themeNow()] });
     const syncSide = el('span', { class: 'soft', text: '' });
     get(SYNC).then(me => { syncSide.textContent = me ? 'On' : 'Off'; });
-    box.append(el('div', { class: 'group' }, row('sync', 'Sync your devices', openSync, syncSide)),
+    setTimeout(() => { layers.at(-1).again = () => { themeSide.textContent = THEMES[themeNow()]; }; });
+    box.append(el('div', { class: 'group' }, row('theme', 'Theme', openThemes, themeSide)),
+      el('div', { class: 'group' }, row('sync', 'Sync your devices', openSync, syncSide)),
       el('div', { class: 'group' }, row('share', 'Save a backup', backup), row('back', 'Bring back a backup', () => restore(close))),
       el('p', { class: 'soft', style: 'font-size:13px;line-height:1.45', text: 'Your movies are stored on this device. Posters, ratings and details come from Cinemeta, using IMDb ratings. Only the title you search for is sent.' }));
   });
