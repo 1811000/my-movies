@@ -6,11 +6,21 @@ const MAX_LISTS = 10, MAX_MOVIES = 1000, MAX_MOVIE = 1500000, MAX_BODY = 8000000
 const reply = (body, status = 200) => Response.json(body, { status, headers: CORS });
 const time = n => Number.isFinite(n) && n > 0;
 
+// What the person added to a movie: which film it is, stars, a note. Anything else is left out.
+function cleanExtra(e) {
+  const o = {};
+  if (/^tt\d{1,12}$/.test(e?.imdb)) o.imdb = e.imdb;
+  if (e?.rating >= .5 && e.rating <= 5) o.rating = e.rating;
+  if (typeof e?.note === 'string' && e.note) o.note = e.note.slice(0, 2000);
+  if (time(e?.pin)) o.pin = e.pin;
+  return o;
+}
+
 function clean(m) {
   if (!m || typeof m.title !== 'string' || !m.title.trim() || m.title.length > 200 || !time(m.added)) return null;
   if (m.watchedAt !== null && !time(m.watchedAt)) return null;
   if (m.photo !== null && !(typeof m.photo === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z\d+/=]+$/.test(m.photo))) return null;
-  const data = JSON.stringify({ title: m.title, watchedAt: m.watchedAt, photo: m.photo, added: m.added });
+  const data = JSON.stringify({ title: m.title, watchedAt: m.watchedAt, photo: m.photo, added: m.added, ...(m.extra && { extra: cleanExtra(m.extra) }) });
   return data.length <= MAX_MOVIE ? data : null;
 }
 

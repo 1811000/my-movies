@@ -7,585 +7,86 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
-<meta name="theme-color" content="#141414">
+<meta name="theme-color" content="#0b0b0f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="My movies">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
-<style>
-:root{color-scheme:dark;--red:#c9101b;--soft:#b3b3b3;--l:max(4vw,16px,env(safe-area-inset-left));--r:max(4vw,16px,env(safe-area-inset-right))}
-*{box-sizing:border-box;min-width:0}
-[hidden]{display:none!important}
-html{scroll-padding:72px 0 16px;overscroll-behavior:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased}
-html:has(dialog[open]){overflow:hidden}
-body{margin:0;min-height:100dvh;background:#141414;color:#fff;font:16px/1.5 Figtree,system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-input{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
-h1{margin:0;color:#ff3b45;font-size:24px;line-height:1.1;font-weight:800;letter-spacing:-.02em}
-button,input{font:inherit}
-button{min-height:44px;padding:0 18px;border:0;border-radius:4px;background:#3a3a3a;color:#fff;font-weight:600;cursor:pointer}
-button:disabled{opacity:.55;cursor:default}
-button:active:not(:disabled){filter:brightness(1.25)}
-li button:active .pic{filter:brightness(.75)}
-.red{background:var(--red)}
-.white{background:#fff;color:#141414}
-.white:active:not(:disabled){filter:brightness(.8)}
-:focus-visible{outline:3px solid #fff;outline-offset:3px}
-nav button{display:flex;align-items:center;justify-content:center;background:none;color:var(--soft);white-space:nowrap}
-nav button[aria-current]{color:#ff5a63}
-nav svg{flex:none;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-#hero{position:relative;display:flex;align-items:flex-end;height:clamp(300px,52dvh,520px);padding:0 var(--r) 32px var(--l);overflow:hidden;background:#3d0b10}
-#hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%}
-#hero::after{content:"";position:absolute;inset:0;background:linear-gradient(#14141400 25%,#141414f2)}
-#hero #heroPoster{position:relative;z-index:1;inset:auto;flex:none;width:auto;height:min(78%,340px);aspect-ratio:2/3;margin-right:24px;border-radius:4px;object-position:center}
-#hero #heroImg{filter:blur(22px) brightness(.7);transform:scale(1.12)}
-#hero div{position:relative;z-index:1;max-width:760px}
-#hero p{margin:0}
-#hero h2{margin:0 0 16px;font-size:clamp(32px,6vw,52px);line-height:1.05;font-weight:800;letter-spacing:-.02em;text-wrap:balance;overflow-wrap:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-#hero button{margin:0 6px 0 0}
-#status{margin:0 0 16px;color:#e5e5e5;font-size:20px}
-section{padding:28px var(--r) 8px var(--l)}
-section h2{margin:0 0 12px;font-size:21px;line-height:1.2}
-ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(100px,26vw,170px),1fr));gap:18px 10px}
-li button{display:block;width:100%;padding:0;background:none;text-align:left;font-weight:400}
-.pic{position:relative;display:flex;align-items:flex-end;aspect-ratio:2/3;padding:12px;overflow:hidden;border-radius:4px;background:#2b2b2b;font-size:18px;line-height:1.15;font-weight:800;overflow-wrap:anywhere}
-.pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.name{display:block;margin-top:8px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
-time{display:block;color:var(--soft);font-size:14px}
-dialog{width:min(460px,calc(100% - 32px));max-height:calc(100dvh - 32px);padding:24px;border:0;border-radius:8px;background:#222;color:#fff;overscroll-behavior:contain}
-dialog::backdrop{background:#000c}
-dialog h2{margin:0 0 18px;font-size:24px;line-height:1.2}
-label{display:block;font-weight:600}
-#title,#code{display:block;width:100%;min-height:48px;margin:6px 0 18px;padding:0 14px;border:1px solid #8a8a8a;border-radius:4px;background:#333;color:#fff}
-#photoRow{display:flex;align-items:center;gap:16px;margin-bottom:14px}
-#preview{flex:none;width:80px;height:120px;border-radius:4px;object-fit:cover;background:#3a3a3a}
-#photoRow button{margin:0 4px 6px 0;padding:0 14px}
-#photoHint{margin:0 0 10px;color:var(--soft)}
-#choices{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-bottom:14px}
-#choices:empty{display:none}
-#choices button{min-height:0;padding:0;aspect-ratio:2/3;overflow:hidden}
-#choices button[aria-pressed=true]{outline:3px solid #ff3b45;outline-offset:1px}
-#choices img{display:block;width:100%;height:100%;object-fit:cover}
-#syncDialog p{margin:0 0 14px}
-#myCode{display:block;margin:0 0 14px;padding:14px;border-radius:4px;background:#333;font:700 20px/1.3 ui-monospace,Consolas,monospace;text-align:center;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
-#code{text-transform:uppercase;margin-bottom:10px}
-#syncErr{color:#ff9a9f}
-#syncErr:empty{display:none}
-#stop{margin-left:auto;padding:0 8px;background:none;color:#ff9a9f;text-decoration:underline}
-.check{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}
-#watched{width:22px;height:22px;margin:0;accent-color:#e21925}
-#err{margin:8px 0 0;color:#ff9a9f}
-#err:empty{display:none}
-.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
-#remove{margin-left:auto;padding:0 8px;background:none;color:#ff9a9f;text-decoration:underline}
-#toast{position:fixed;z-index:3;bottom:16px;left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));max-width:460px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px;padding:8px 8px 8px 18px;border-radius:6px;background:#fff;color:#141414;overflow-wrap:anywhere}
-#undo{flex:none}
-@media(min-width:800px){
-header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:32px;padding:calc(10px + env(safe-area-inset-top)) var(--r) 10px var(--l);background:#141414}
-nav{display:flex;gap:4px}
-nav button{gap:8px;padding:0 12px}
-body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
-}
-@media(max-width:799.98px){
-html{scroll-padding:calc(env(safe-area-inset-top) + 16px) 0 calc(72px + env(safe-area-inset-bottom))}
-body{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
-body::before{content:"";position:fixed;z-index:2;top:0;left:0;right:0;height:env(safe-area-inset-top);background:#0009}
-h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-nav{position:fixed;z-index:2;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);border-top:1px solid #383838;background:#1f1f1f}
-nav button{flex-direction:column;gap:2px;min-height:58px;padding:0;border-radius:0;font-size:12px}
-nav button:focus-visible{outline-offset:-4px}
-#hero{padding-top:calc(24px + env(safe-area-inset-top))}
-#hero[hidden]+section,#watched-list section{padding-top:calc(24px + env(safe-area-inset-top))}
-#hero[hidden]+section h2,#watched-list h2{margin-bottom:20px;font-size:34px;font-weight:800;letter-spacing:-.02em}
-#toast{bottom:calc(67px + env(safe-area-inset-bottom))}
-dialog{position:fixed;z-index:4;inset:auto 0 var(--kb,0px);width:100%;max-width:none;max-height:calc(var(--seen,100dvh) - env(safe-area-inset-top) - 16px);margin:0;padding:0 max(20px,env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));border-radius:18px 18px 0 0;translate:0 100%}
-dialog[open]{translate:0 0}
-dialog:not([open]){pointer-events:none}
-dialog h2{position:sticky;z-index:1;top:0;margin-bottom:12px;padding:28px 0 6px;background:#222;cursor:grab;touch-action:none}
-dialog h2::before{content:"";position:absolute;top:8px;left:calc(50% - 20px);width:40px;height:5px;border-radius:3px;background:#666}
-#saveBtn{width:100%}
-}
-@media(max-width:520px){#hero{flex-direction:column;align-items:flex-start;height:auto;padding-bottom:20px}#hero #heroPoster{height:250px;margin:0 0 16px}}
-@media(hover:hover){
-button:hover{background:#4a4a4a}
-.red:hover{background:#e21925}
-.white:hover{background:#dcdcdc}
-li button:hover,nav button:hover,#remove:hover,#stop:hover{background:none}
-nav button:not([aria-current]):hover{color:#fff}
-}
-@media(prefers-reduced-motion:no-preference){
-.pic{transition:transform .2s ease-out}
-button:active:not(:disabled){transform:scale(.97)}
-}
-@media(prefers-reduced-motion:no-preference) and (hover:hover){li button:hover .pic{transform:scale(1.04)}}
-@media(prefers-reduced-motion:no-preference) and (max-width:799.98px){
-/* @starting-style gives the slide in, the discrete transitions keep the sheet drawn while it slides out. */
-dialog{transition:translate .24s ease-out,overlay .24s,display .24s;transition-behavior:allow-discrete}
-dialog::backdrop{transition:background-color .24s,overlay .24s,display .24s;transition-behavior:allow-discrete}
-dialog:not([open])::backdrop{background:#0000}
-@starting-style{dialog[open]{translate:0 100%}dialog[open]::backdrop{background:#0000}}
-}
-</style>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="stylesheet" href="app.css">
+<script>if (navigator.standalone || matchMedia('(display-mode:standalone)').matches) document.documentElement.classList.add('installed');</script>
+<script type="module" src="app.js"></script>
 </head>
 <body>
-<header>
-<h1>My movies</h1>
-<nav aria-label="Main">
-<button id="tabTodo" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>To watch</span></button>
-<button id="add" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Add</span></button>
-<button id="tabSeen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span>Watched</span></button>
-<button id="syncBtn" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4l2 2m0-5v5h-5M20 13a8 8 0 0 1-14 4l-2-2m0 5v-5h5"/></svg><span id="syncLabel">Sync</span></button>
-</nav>
-</header>
-<main>
-<div id="to-watch">
-<div id="hero" hidden>
-<img id="heroImg" alt="">
-<img id="heroPoster" alt="">
-<div><p>Up next</p><h2 id="heroTitle"></h2><button id="heroDone" class="white">Mark watched</button><button id="heroEdit">Edit</button></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M7 3.500h10a1.500 1.500 0 0 1 1.500 1.500v15.500L12 16l-6.500 4.500V5A1.500 1.500 0 0 1 7 3.500z"/></symbol>
+<symbol id="i-discover" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.500 8.500-2 5-5 2 2-5z"/></symbol>
+<symbol id="i-seen" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.300 2.800 2.800L16 9.500"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.800" cy="10.800" r="6.800"/><path d="m16 16 4.500 4.500"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7.500"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.500v13l10.500-6.500z"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 19V6M6 11.500 12 5.500l6 6M5 2.500h14"/></symbol>
+<symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3.500M8 7l4-3.500L16 7M7 11H5.500v9.500h13V11H17"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5.500" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="18.500" cy="12" r="1.800"/></g></symbol>
+<symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><g fill="currentColor" stroke="none"><circle cx="8.500" cy="8.500" r="1.400"/><circle cx="15.500" cy="15.500" r="1.400"/><circle cx="12" cy="12" r="1.400"/></g></symbol>
+<symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M5 19h3.500L19 8.500 15.500 5 5 15.500z"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.500 7h15M9 7V4.500h6V7M6.500 7l1 13h9l1-13"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M9 5 4.500 9.500 9 14M4.500 9.500H15a4.800 4.800 0 0 1 0 9.500h-4"/></symbol>
+<symbol id="i-tv" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 20.500h8"/></symbol>
+<symbol id="i-sync" viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-4l2 2m0-5v5h-5M20 13a8 8 0 0 1-14 4l-2-2m0 5v-5h5"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5.500 6.500 6.500L9 18.500"/></symbol>
+<symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h15l-4-4M20 16H5l4 4"/></symbol>
+</defs></svg>
+
+<div id="app" class="app">
+  <main class="page" id="page-list" aria-labelledby="listHead">
+    <header class="bar"><span class="bar-t">My List</span></header>
+    <button class="glass round top-btn" id="settings" aria-label="Settings"><svg><use href="#i-more"/></svg></button>
+    <div id="hero" class="hero" hidden>
+      <button id="heroOpen" class="hero-pic" aria-label="Open"></button>
+      <div class="hero-text"><p class="eyebrow">Up next</p><h2 id="heroTitle"></h2><p id="heroMeta" class="meta"></p>
+        <div class="row"><button id="heroDone" class="btn white"><svg><use href="#i-check"/></svg>Watched</button><button id="heroPick" class="btn glass"><svg><use href="#i-dice"/></svg>Pick for me</button></div></div>
+    </div>
+    <div id="empty" class="empty" hidden><div class="fan" aria-hidden="true"><i></i><i></i><i></i></div><h2 id="emptyHead"></h2><p id="emptyText"></p><button id="emptyAdd" class="btn white"><svg><use href="#i-search"/></svg>Find a movie</button></div>
+    <section id="listBox" hidden>
+      <div class="head"><h1 id="listHead">My List</h1><button id="sort" class="text-btn"><svg><use href="#i-sort"/></svg><span id="sortLabel"></span></button></div>
+      <div class="chips" id="filters" role="group" aria-label="Filter"></div>
+      <ul class="grid" id="todo"></ul>
+      <p id="noneFit" class="soft pad" hidden>Nothing on your list fits that filter.</p>
+    </section>
+  </main>
+
+  <main class="page" id="page-discover" aria-labelledby="discoverHead" hidden>
+    <header class="bar"><span class="bar-t">Discover</span></header>
+    <h1 id="discoverHead" class="big">Discover</h1>
+    <div class="chips" id="genres" role="group" aria-label="Genre"></div>
+    <div id="rows"></div>
+    <ul class="grid" id="genreGrid" hidden></ul>
+    <div id="more"></div>
+  </main>
+
+  <main class="page" id="page-seen" aria-labelledby="seenHead" hidden>
+    <header class="bar"><span class="bar-t">Watched</span></header>
+    <h1 id="seenHead" class="big">Watched</h1>
+    <button id="statsCard" class="stats-card" hidden></button>
+    <div id="seen"></div>
+    <div id="noneSeen" class="empty low"><h2>Nothing watched yet</h2><p>When you finish a movie, mark it watched and it lands here with your rating.</p></div>
+  </main>
+
+  <div class="tabs-wrap" id="tabsWrap">
+    <nav class="tabs glass" aria-label="Main"><i id="glow" aria-hidden="true"></i>
+      <button data-tab="list" aria-current="page"><svg><use href="#i-list"/></svg><span>My List</span></button>
+      <button data-tab="discover"><svg><use href="#i-discover"/></svg><span>Discover</span></button>
+      <button data-tab="seen"><svg><use href="#i-seen"/></svg><span>Watched</span></button>
+    </nav>
+    <button id="search" class="glass search-btn" aria-label="Search and add a movie" disabled><svg><use href="#i-search"/></svg></button>
+  </div>
 </div>
-<section><h2 id="todoHead">To watch</h2><p id="status" role="status">Loading your movies…</p><button id="addFirst" class="red" hidden>Add movie</button><ul id="todo"></ul></section>
-</div>
-<div id="watched-list" hidden>
-<section><h2>Watched</h2><p id="noneSeen" style="color:var(--soft);margin:0">Movies you’ve watched will show up here.</p><ul id="seen"></ul></section>
-</div>
-</main>
-<dialog id="dialog" aria-labelledby="dialogHead">
-<form id="form">
-<h2 id="dialogHead"></h2>
-<label for="title">Movie title</label>
-<input id="title" maxlength="200" autocomplete="off" required>
-<div id="photoRow"><img id="preview" alt="Chosen photo" hidden><div><p id="photoHint">A photo is found for you when you save.</p><button id="find" type="button">Find photos</button> <button id="own" type="button">Choose my own</button><input id="photo" type="file" accept="image/*" aria-label="Photo from this device" hidden></div></div>
-<div id="choices" role="group" aria-label="Photos found"></div>
-<label class="check"><input id="watched" type="checkbox">I’ve watched this</label>
-<p id="err" role="alert"></p>
-<div class="actions"><button id="saveBtn" class="red">Save</button><button id="cancel" type="button">Cancel</button><button id="remove" type="button">Remove</button></div>
-</form>
-</dialog>
-<dialog id="syncDialog" aria-labelledby="syncHead">
-<h2 id="syncHead">Sync your devices</h2>
-<div id="syncOff">
-<p>Keep the same list on your phone and laptop. Start on one device, then enter its code on the other.</p>
-<button id="start" class="red">Start syncing</button>
-<form id="join" style="margin-top:24px"><label for="code">Already have a code?</label><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" placeholder="XXXX-XXXX-XXXX-XXXX"><button>Use this code</button></form>
-</div>
-<div id="syncOn">
-<p>On your other device, open My movies, tap Sync and enter this code:</p>
-<output id="myCode"></output>
-<p>Keep it private. Anyone with this code can see and change your list.</p>
-<p id="syncState" role="status"></p>
-</div>
-<p id="syncErr" role="alert" style="margin-top:12px"></p>
-<div class="actions"><button id="syncClose">Close</button><button id="copy">Copy code</button><button id="stop">Stop on this device</button></div>
-</dialog>
-<div id="toast" hidden><span id="msg" role="status"></span><button id="undo" class="red">Undo</button></div>
-<script>
-{
-const PHOTO_API = 'https://dailyjoy-push.asser1811.workers.dev/photo';
-const SYNC_API = 'https://my-movies-sync.asser1811.workers.dev';
-const $ = id => document.getElementById(id);
-const rows = new Map();
-let hero, editing = null, picked = null, busy = false, session = 0, undo, timer;
 
-/* Movies and their photos live in this browser, in IndexedDB. */
-const opening = new Promise((ok, no) => {
-  const q = indexedDB.open('my-movies', 1);
-  q.onupgradeneeded = () => q.result.createObjectStore('movies', { keyPath: 'id' });
-  q.onsuccess = () => ok(q.result);
-  q.onerror = () => no(q.error);
-});
-async function store(mode, run) {
-  const tx = (await opening).transaction('movies', mode), q = run(tx.objectStore('movies'));
-  return new Promise((ok, no) => {
-    tx.oncomplete = () => ok(q.result);
-    tx.onerror = tx.onabort = () => no(tx.error);
-  });
-}
-const get = id => store('readonly', s => s.get(id));
-const records = () => store('readonly', s => s.getAll());
-// dirty marks a change that the other devices don't have yet; a removed movie waits as a marker until they do.
-const change = async record => { await store('readwrite', s => s.put({ ...record, dirty: crypto.randomUUID() })); await refresh(); sync(); };
-const put = change;
-const remove = id => change({ id, deleted: true });
-// The sync code and position sit beside the movies under this id, so both change together.
-const SYNC = '_sync';
-const refresh = async () => render((await records()).filter(r => r.id !== SYNC && !r.deleted));
-
-const SYNC_ERRORS = { no_list: 'No list has that code. Check it and try again.', busy: 'Too many tries. Wait a minute, then try again.', full: 'Your synced list is full. Remove some movies first.', no_room: 'No more synced lists can be made.' };
-async function syncApi(path, body) {
-  const res = await fetch(SYNC_API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
-  const data = await res.json();
-  if (!res.ok) throw Object.assign(Error(SYNC_ERRORS[data.error] || 'Syncing isn’t working right now.'), { known: true });
-  return data;
-}
-
-async function syncOnce() {
-  for (;;) {
-    const all = await records(), me = all.find(r => r.id === SYNC);
-    if (!me) return false;
-    const waiting = all.filter(r => r.dirty), sent = waiting.slice(0, 4);
-    const got = await syncApi('/sync', { code: me.code, since: me.cursor, changes: sent.map(({ id, title, watchedAt, photo, added, deleted }) => ({ id, movie: deleted ? null : { title, watchedAt, photo, added } })) });
-    // One transaction, so a change made meanwhile is never overwritten or marked as sent.
-    await store('readwrite', s => {
-      const q = s.get(SYNC);
-      q.onsuccess = () => {
-        if (q.result?.code !== me.code) return;
-        s.put({ ...me, cursor: got.cursor });
-        for (const { id, dirty } of sent) {
-          const now = s.get(id);
-          now.onsuccess = () => {
-            if (now.result?.dirty !== dirty) return;
-            if (now.result.deleted) s.delete(id); else s.put({ ...now.result, dirty: null });
-          };
-        }
-        for (const { id, movie } of got.changes) {
-          const now = s.get(id);
-          now.onsuccess = () => { if (!now.result?.dirty) { if (movie) s.put({ ...movie, id }); else s.delete(id); } };
-        }
-      };
-      return q;
-    });
-    if (got.changes.length) await refresh();
-    if (!got.more && waiting.length === sent.length) return true;
-  }
-}
-
-let syncing = null, again = false;
-function sync() {
-  again = true;
-  return syncing ??= (async () => {
-    try {
-      let on;
-      while (again) { again = false; on = await syncOnce(); }
-      $('syncLabel').textContent = on ? 'Sync on' : 'Sync';
-      $('syncState').textContent = on ? 'Up to date.' : '';
-    } catch (e) {
-      console.error(e);
-      $('syncLabel').textContent = 'Sync paused';
-      $('syncState').textContent = (e.known ? e.message : 'Can’t connect.') + ' Your changes are safe here and will sync later.';
-    } finally { syncing = null; }
-  })();
-}
-
-async function showSync() {
-  const me = await get(SYNC);
-  $('syncOff').hidden = !!me;
-  $('syncOn').hidden = $('copy').hidden = $('stop').hidden = !me;
-  $('myCode').textContent = me ? me.code.match(/.{4}/g).join('-') : '';
-}
-
-async function link(code) {
-  const all = await records();
-  await store('readwrite', s => {
-    for (const r of all) if (r.deleted) s.delete(r.id); else s.put({ ...r, dirty: crypto.randomUUID() });
-    return s.put({ id: SYNC, code, cursor: 0 });
-  });
-  navigator.storage?.persist?.();
-  $('syncState').textContent = 'Syncing…';
-  await showSync();
-  sync();
-}
-
-async function trySync(button, run) {
-  button.disabled = true;
-  $('syncErr').textContent = '';
-  try { await run(); }
-  catch (e) { console.error(e); $('syncErr').textContent = e.known ? e.message : 'Can’t connect. Check your internet and try again.'; }
-  finally { button.disabled = false; }
-}
-
-function toast(text, undoWrite) {
-  undo = undoWrite;
-  $('msg').textContent = text;
-  $('undo').hidden = !undo;
-  $('toast').hidden = false;
-  clearTimeout(timer);
-  timer = setTimeout(() => $('toast').hidden = true, 8000);
-}
-
-function setImage(img, photo) {
-  img.hidden = !photo;
-  if (!photo) img.removeAttribute('src');
-  else if (img.getAttribute('src') !== photo) img.src = photo;
-}
-
-function makeRow(id) {
-  const li = document.createElement('li'), button = document.createElement('button');
-  const pic = document.createElement('span'), text = document.createElement('span'), img = document.createElement('img');
-  const name = document.createElement('span'), date = document.createElement('time');
-  pic.className = 'pic';
-  pic.setAttribute('aria-hidden', 'true');
-  name.className = 'name';
-  img.alt = '';
-  pic.append(text, img);
-  button.append(pic, name, date);
-  button.onclick = () => openDialog(id);
-  li.append(button);
-  return { li, text, img, name, date };
-}
-
-function render(movies) {
-  movies.sort((a, b) => (b.watchedAt || b.added) - (a.watchedAt || a.added));
-  const live = new Set(movies.map(m => m.id));
-  for (const [id, row] of rows) if (!live.has(id)) { row.li.remove(); rows.delete(id); }
-  hero = movies.find(m => !m.watchedAt);
-  const count = { todo: 0, seen: 0 };
-  for (const movie of movies) {
-    if (!rows.has(movie.id)) rows.set(movie.id, makeRow(movie.id));
-    const row = rows.get(movie.id), list = movie.watchedAt ? 'seen' : 'todo';
-    row.movie = movie;
-    setImage(row.img, movie.photo);
-    row.text.textContent = row.name.textContent = movie.title;
-    row.date.hidden = !movie.watchedAt;
-    row.date.textContent = movie.watchedAt ? new Date(movie.watchedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-    row.li.hidden = movie === hero;
-    const at = $(list).children[count[list]++];
-    if (at !== row.li) $(list).insertBefore(row.li, at || null);
-  }
-  $('hero').hidden = !hero;
-  if (hero) {
-    $('heroTitle').textContent = hero.title;
-    setImage($('heroImg'), hero.photo);
-    setImage($('heroPoster'), hero.photo);
-  }
-  $('noneSeen').hidden = count.seen > 0;
-  $('status').hidden = $('addFirst').hidden = !!hero;
-  $('todoHead').hidden = !!hero && count.todo === 1;
-  $('status').textContent = count.seen ? 'All watched. What’s next?' : 'Add the first movie you want to see.';
-}
-
-const REASONS = { limit: 'That’s all the photo searches for today. Try again tomorrow.', month_used_up: 'This month’s photo searches are used up.' };
-async function findPhotos(title) {
-  const res = await fetch(PHOTO_API, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ q: title.slice(0, 66) + ' movie poster' }),
-    signal: AbortSignal.timeout(30000)
-  });
-  const data = await res.json();
-  if (!res.ok) throw Error(REASONS[data.error] || 'The photo search isn’t working right now.');
-  return data.photos.map(p => p.src).filter(src => /^data:image\/(jpeg|png|webp);base64,[a-z\d+/=]+$/i.test(src));
-}
-
-// A new movie saves at once; its photo arrives a moment later.
-async function addPhotoLater(id, title) {
-  try {
-    const [photo] = await findPhotos(title);
-    if (!photo) return toast('No photo found for ' + title + '. You can choose your own.');
-    const movie = await get(id);
-    if (movie && !movie.photo && movie.title === title) await put({ ...movie, photo });
-  } catch (e) {
-    console.error(e);
-    toast('Saved without a photo. ' + (Object.values(REASONS).includes(e.message) ? e.message : 'Open the movie to try again.'));
-  }
-}
-
-function pick(photo) {
-  picked = photo;
-  setImage($('preview'), photo);
-  for (const b of $('choices').children) b.setAttribute('aria-pressed', b.firstChild.src === photo);
-}
-
-function openDialog(id) {
-  const movie = rows.get(id)?.movie;
-  editing = movie ? id : null;
-  session++;
-  $('dialogHead').textContent = movie ? 'Edit movie' : 'Add movie';
-  $('title').value = movie?.title || '';
-  $('watched').checked = !!movie?.watchedAt;
-  $('err').textContent = '';
-  $('choices').replaceChildren();
-  $('find').disabled = false;
-  $('find').textContent = 'Find photos';
-  $('remove').hidden = !movie;
-  $('photoHint').hidden = !!movie;
-  pick(movie?.photo || null);
-  $('dialog').showModal();
-  $('title').focus({ preventScroll: true });
-}
-
-// Shrinks a photo from this device and saves it as a JPEG.
-async function toJpeg(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const scale = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/jpeg', .82);
-  } finally { URL.revokeObjectURL(url); }
-}
-
-$('find').onclick = async () => {
-  const title = $('title').value.trim(), mine = session;
-  $('err').textContent = '';
-  if (!title) { $('err').textContent = 'Enter a movie title first.'; return $('title').focus(); }
-  $('find').disabled = true;
-  $('find').textContent = 'Searching…';
-  try {
-    const found = await findPhotos(title);
-    if (mine !== session) return;
-    $('choices').replaceChildren(...found.map((src, i) => {
-      const b = document.createElement('button'), img = document.createElement('img');
-      b.type = 'button';
-      b.setAttribute('aria-label', 'Photo ' + (i + 1));
-      img.alt = '';
-      img.src = src;
-      b.append(img);
-      b.onclick = () => pick(src);
-      return b;
-    }));
-    if (found.length) pick(found[0]); else $('err').textContent = 'No photos found. Check the title or choose your own.';
-  } catch (e) {
-    console.error(e);
-    if (mine === session) $('err').textContent = e.name === 'Error' ? e.message : 'Can’t reach the photo search. Check your connection.';
-  } finally {
-    if (mine === session) { $('find').disabled = false; $('find').textContent = 'Find photos'; }
-  }
-};
-
-$('own').onclick = () => $('photo').click();
-$('photo').onchange = async () => {
-  const file = $('photo').files[0], mine = session;
-  $('photo').value = '';
-  if (!file) return;
-  $('err').textContent = '';
-  try { const photo = await toJpeg(file); if (mine === session) pick(photo); }
-  catch { if (mine === session) $('err').textContent = 'That photo can’t be opened. Try a JPG or PNG.'; }
-};
-
-$('form').onsubmit = async e => {
-  e.preventDefault();
-  const title = $('title').value.trim(), old = rows.get(editing)?.movie;
-  if (busy) return;
-  if (!title) return $('err').textContent = 'Enter a movie title.';
-  busy = true;
-  try {
-    const id = old?.id || crypto.randomUUID(), photo = picked;
-    const watchedAt = $('watched').checked ? old?.watchedAt || Date.now() : null;
-    await put({ id, title, watchedAt, photo, added: old?.added || Date.now() });
-    $('dialog').close();
-    navigator.storage?.persist?.();
-    if (!old && !photo) addPhotoLater(id, title);
-  } catch (e) { console.error(e); $('err').textContent = 'That didn’t save. This device may be out of space.'; }
-  finally { busy = false; }
-};
-
-$('remove').onclick = async () => {
-  const movie = rows.get(editing)?.movie;
-  if (!movie) return $('dialog').close();
-  try { await remove(movie.id); $('dialog').close(); toast('Removed ' + movie.title, () => put(movie)); }
-  catch (e) { console.error(e); $('err').textContent = 'That didn’t work. Please try again.'; }
-};
-
-$('heroDone').onclick = async () => {
-  const { id, title } = hero;
-  const mark = async watchedAt => put({ ...await get(id), watchedAt });
-  try { await mark(Date.now()); toast(title + ' marked as watched', () => mark(null)); }
-  catch (e) { console.error(e); toast('That didn’t save. Please try again.'); }
-};
-
-$('undo').onclick = async () => {
-  try { await undo(); $('toast').hidden = true; }
-  catch (e) { console.error(e); toast('Undo didn’t save. Please try again.', undo); }
-};
-
-$('syncBtn').onclick = async () => { $('syncErr').textContent = $('code').value = ''; await showSync(); $('syncDialog').showModal(); sync(); };
-$('syncClose').onclick = () => $('syncDialog').close();
-$('start').onclick = () => trySync($('start'), async () => {
-  const code = [...crypto.getRandomValues(new Uint8Array(16))].map(b => '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[b & 31]).join('');
-  await syncApi('/create', { code });
-  await link(code);
-});
-$('join').onsubmit = e => {
-  e.preventDefault();
-  trySync($('join').querySelector('button'), async () => {
-    const code = $('code').value.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
-    if (code.length !== 16) throw Object.assign(Error('The code has 16 letters and numbers.'), { known: true });
-    await syncApi('/sync', { code, since: Number.MAX_SAFE_INTEGER, changes: [] });
-    await link(code);
-  });
-};
-$('copy').onclick = async () => {
-  try { await navigator.clipboard.writeText($('myCode').textContent); $('syncState').textContent = 'Code copied.'; }
-  catch { $('syncState').textContent = 'Can’t copy here. Select the code instead.'; }
-};
-$('stop').onclick = () => trySync($('stop'), async () => { await store('readwrite', s => s.delete(SYNC)); await showSync(); sync(); });
-$('heroEdit').onclick = () => openDialog(hero.id);
-$('add').onclick = $('addFirst').onclick = () => openDialog();
-
-// Each screen keeps its own scroll position.
-const scrolls = { todo: 0, seen: 0 };
-let shown = 'todo';
-function show(name) {
-  scrolls[shown] = scrollY;
-  shown = name;
-  for (const [key, tab, screen] of [['todo', 'tabTodo', 'to-watch'], ['seen', 'tabSeen', 'watched-list']]) {
-    $(screen).hidden = key !== name;
-    if (key === name) $(tab).setAttribute('aria-current', 'page'); else $(tab).removeAttribute('aria-current');
-  }
-  scrollTo(0, scrolls[name]);
-}
-$('tabTodo').onclick = () => show('todo');
-$('tabSeen').onclick = () => show('seen');
-
-// Closing by hand waits for a save to finish.
-const saving = d => busy && d === $('dialog');
-const dismiss = d => { if (!saving(d)) d.close(); };
-$('cancel').onclick = () => dismiss($('dialog'));
-const phone = matchMedia('(max-width:799.98px)');
-for (const d of [$('dialog'), $('syncDialog')]) {
-  const head = d.querySelector('h2');
-  const outside = e => { const r = d.getBoundingClientRect(); return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
-  let from = null, since, backdrop = false;
-  d.onpointerdown = e => backdrop = outside(e);
-  // Both ends outside, so a text selection dragged off the sheet doesn't close it.
-  d.onclick = e => { if (backdrop && outside(e)) dismiss(d); };
-  d.oncancel = e => { if (saving(d)) e.preventDefault(); };
-  d.onkeydown = e => { if (e.key === 'Escape' && saving(d)) e.preventDefault(); };
-  head.onpointerdown = e => {
-    if (!phone.matches || !e.isPrimary || e.button || saving(d)) return;
-    from = e.clientY;
-    since = e.timeStamp;
-    d.style.transition = 'none';
-    head.setPointerCapture(e.pointerId);
-  };
-  head.onpointermove = e => { if (from !== null) d.style.translate = `0 ${Math.max(0, e.clientY - from)}px`; };
-  head.onpointerup = head.onpointercancel = e => {
-    if (from === null) return;
-    const far = e.clientY - from, quick = far > 20 && far / (e.timeStamp - since) > .5;
-    from = null;
-    d.style.transition = d.style.translate = '';
-    if (e.type === 'pointerup' && (far > 90 || quick)) dismiss(d);
-  };
-}
-$('dialog').onclose = () => { session++; if (document.activeElement === document.body) $('add').focus(); };
-// Picks up changes made in another tab or on another device.
-const update = () => { if (!document.hidden) { refresh().catch(console.error); sync(); } };
-document.onvisibilitychange = window.ononline = update;
-setInterval(update, 30000);
-
-refresh().then(() => { $('add').disabled = $('syncBtn').disabled = false; sync(); })
-  .catch(e => { console.error(e); $('status').textContent = 'This browser can’t save movies. Private browsing may be on.'; });
-// The iPhone keyboard covers the page instead of shrinking it, so sheets are lifted to sit on top of it.
-const liftSheets = () => {
-  const { height, offsetTop, scale } = visualViewport, covered = scale > 1.01 ? 0 : Math.round(innerHeight - height - offsetTop);
-  const css = document.documentElement.style;
-  if (covered < 80) { css.removeProperty('--kb'); css.removeProperty('--seen'); return; }
-  css.setProperty('--kb', covered + 'px');
-  css.setProperty('--seen', height + 'px');
-  if (document.activeElement.matches('dialog input')) document.activeElement.scrollIntoView({ block: 'nearest' });
-};
-visualViewport.onresize = visualViewport.onscroll = liftSheets;
-
-// Opens the app without internet.
-navigator.serviceWorker?.register('sw.js').catch(console.error);
-}
-</script>
+<div id="layers"></div>
+<div id="toast" class="toast" role="status"><span id="msg"></span><button id="undo">Undo</button></div>
 </body>
 </html>
