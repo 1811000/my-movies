@@ -1,4 +1,6 @@
-# My movies
+# Popcorn (was My movies)
+
+The repository, address and storage keep the old name on purpose: changing them would lose the app on the phone.
 
 A movie list for the iPhone Home Screen: https://1811000.github.io/my-movies/ (GitHub Pages, branch `main`). Merging to `main` updates the phone.
 

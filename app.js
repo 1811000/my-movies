@@ -335,6 +335,7 @@ function render() {
   upNext = todo[0] || null;
   $('hero').hidden = !upNext;
   $('empty').hidden = !!upNext || !ready;
+  $('emptyRestore').hidden = movies.length > 0;
   if (upNext) {
     const pic = $('heroOpen').firstChild || $('heroOpen').appendChild(el('span', { class: 'pic' })), f = upNext.info;
     setPic(pic, upNext.photo || bigger(f?.poster || upNext.poster), upNext.title);
@@ -950,23 +951,27 @@ function openStats(year) {
 function openSettings() {
   openSheet('Settings', (box, close) => {
     const row = (ic, label, run, side) => el('button', { class: 'line', onclick: run }, icon(ic), el('span', { text: label }), side || icon('next'));
-    const syncSide = el('span', { class: 'soft', text: '' }), file = el('input', { type: 'file', accept: 'application/json,.json', hidden: true });
+    const syncSide = el('span', { class: 'soft', text: '' });
     get(SYNC).then(me => { syncSide.textContent = me ? 'On' : 'Off'; });
-    file.onchange = async () => {
-      const f = file.files[0]; file.value = '';
-      if (!f) return;
-      let list;
-      try { list = readBackup(await f.text()); } catch { return toast('That file isn’t a My movies backup.'); }
-      const have = new Set(movies.flatMap(m => [m.id, norm(m.title)])), add = list.filter(m => !have.has(m.id) && !have.has(norm(m.title)));
-      if (await guard(async () => { await store('readwrite', s => { let q; for (const m of add) q = s.put({ ...m, dirty: crypto.randomUUID() }); return q; }); await saved(); })) { close(); toast(add.length ? plural(add.length, 'movie') + ' brought back' : 'Everything in that backup is already here.'); fill(); }
-    };
     box.append(el('div', { class: 'group' }, row('sync', 'Sync your devices', openSync, syncSide)),
-      el('div', { class: 'group' }, row('share', 'Save a backup', backup), row('back', 'Bring back a backup', () => file.click()), file),
+      el('div', { class: 'group' }, row('share', 'Save a backup', backup), row('back', 'Bring back a backup', () => restore(close))),
       el('p', { class: 'soft', style: 'font-size:13px;line-height:1.45', text: 'Your movies are stored on this device. Posters, ratings and details come from Cinemeta, using IMDb ratings. Only the title you search for is sent.' }));
   });
 }
+function restore(done) {
+  const file = $('restore');
+  file.onchange = async () => {
+    const f = file.files[0]; file.value = '';
+    if (!f) return;
+    let list;
+    try { list = readBackup(await f.text()); } catch { return toast('That file isn’t a Popcorn backup.'); }
+    const have = new Set(movies.flatMap(m => [m.id, norm(m.title)])), add = list.filter(m => !have.has(m.id) && !have.has(norm(m.title)));
+    if (await guard(async () => { if (add.length) await store('readwrite', s => { let q; for (const m of add) q = s.put({ ...m, dirty: crypto.randomUUID() }); return q; }); await saved(); })) { done?.(); toast(add.length ? plural(add.length, 'movie') + ' brought back' : 'Everything in that backup is already here.'); fill(); }
+  };
+  file.click();
+}
 async function backup() {
-  const name = 'my-movies-' + isoDay(Date.now()) + '.json';
+  const name = 'popcorn-' + isoDay(Date.now()) + '.json';
   const f = new File([JSON.stringify({ app: 'my-movies', made: Date.now(), movies: movies.map(({ id, title, watchedAt, photo, added, extra }) => ({ id, title, watchedAt, photo, added, extra })) })], name, { type: 'application/json' });
   try {
     if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer:coarse)').matches) return await navigator.share({ files: [f] });
@@ -985,7 +990,7 @@ function openSync() {
         const code = me.code.match(/.{4}/g).join('-'), copy = el('button', { class: 'btn white', text: 'Copy code' }), stop = el('button', { class: 'btn danger', text: 'Stop here' }), state = el('p', { id: 'syncState', class: 'soft', role: 'status', text: syncText });
         copy.onclick = async () => { try { await navigator.clipboard.writeText(code); state.textContent = 'Code copied.'; } catch { state.textContent = 'Can’t copy here. Select the code instead.'; } };
         stop.onclick = () => attempt(stop, async () => { await store('readwrite', s => s.delete(SYNC)); sync(); });
-        box.replaceChildren(el('p', { text: 'On your other device, open My movies, then Settings, then Sync, and enter this code:' }), el('output', { class: 'code', text: code }), el('p', { class: 'soft', text: 'Keep it private. Anyone with this code can see and change your list.' }), state, err, el('div', { class: 'acts', style: 'margin-top:16px' }, copy, stop));
+        box.replaceChildren(el('p', { text: 'On your other device, open Popcorn, then Settings, then Sync, and enter this code:' }), el('output', { class: 'code', text: code }), el('p', { class: 'soft', text: 'Keep it private. Anyone with this code can see and change your list.' }), state, err, el('div', { class: 'acts', style: 'margin-top:16px' }, copy, stop));
         sync();
       } else {
         const start = el('button', { class: 'btn white wide', text: 'Start syncing' }), code = el('input', { autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: '40', placeholder: 'XXXX-XXXX-XXXX-XXXX' }), use = el('button', { class: 'btn wide', text: 'Use this code' });
@@ -1011,6 +1016,7 @@ function openSync() {
 /* ---------- buttons of the main screen ---------- */
 $('search').onclick = $('emptyAdd').onclick = openSearch;
 $('settings').onclick = openSettings;
+$('emptyRestore').onclick = () => restore();
 $('heroOpen').onclick = () => openMovie({ id: upNext.id }, $('heroOpen'));
 hold($('heroOpen'), () => movieMenu({ id: upNext.id }, $('heroOpen')));
 $('heroDone').onclick = () => setWatched(upNext.id, true);

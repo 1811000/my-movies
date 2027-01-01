@@ -45,7 +45,7 @@ async function open({ saved = [], online = true, ctx, sync } = {}) {
     return r.abort();
   });
   if (saved.length) {
-    await page.goto(url + 'icon-192.png');
+    await page.goto(url + 'popcorn-192.png');
     await page.evaluate(list => new Promise(ok => { const q = indexedDB.open('my-movies', 1); q.onupgradeneeded = () => q.result.createObjectStore('movies', { keyPath: 'id' }); q.onsuccess = () => { const t = q.result.transaction('movies', 'readwrite'); for (const m of list) t.objectStore('movies').put(m); t.oncomplete = () => { q.result.close(); ok(); }; }; }), saved);
   }
   await page.goto(url);
@@ -167,8 +167,15 @@ test('two devices share stars and removals; an older server loses nothing here',
 test('backup goes out and comes back', async () => {
   const p = await open({ saved: [old('Heat', 1, { extra: { note: 'hi' } })] });
   const file = await p.evaluate(() => JSON.stringify({ app: 'my-movies', movies: [{ id: 'x1', title: 'Jaws', added: 5, watchedAt: 9, photo: null, extra: { rating: 5 } }, { id: 'old-1', title: 'Heat', added: 1 }] }));
-  await p.click('#settings'); await p.setInputFiles('.sheet input[type=file]', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(file) });
+  await p.click('#settings'); const ask = p.waitForEvent('filechooser'); await p.click('.line:has-text("Bring back")'); await (await ask).setFiles( { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(file) });
   await until(async () => (await p.db()).some(m => m.title === 'Jaws' && m.extra.rating === 5), 'brought back');
   const heat = (await p.db()).filter(m => m.title === 'Heat'); assert.equal(heat.length, 1); assert.equal(heat[0].extra.note, 'hi');
+  await p.done();
+});
+test('a newly added icon starts from a backup', async () => {
+  const p = await open();
+  const ask = p.waitForEvent('filechooser'); await p.click('#emptyRestore');
+  await (await ask).setFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'my-movies', movies: [{ id: 'x1', title: 'Jaws', added: 5 }] })) });
+  await p.waitForSelector('#hero:visible'); assert.equal(await p.innerText('#heroTitle'), 'Jaws');
   await p.done();
 });
