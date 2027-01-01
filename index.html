@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>My movies</title>
+<title>Popcorn</title>
 <meta name="description" content="Movies to watch, and the ones already watched.">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="popcorn-192.png">
+<link rel="apple-touch-icon" href="popcorn-180.png">
 <meta name="theme-color" content="#0b0b0f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="My movies">
+<meta name="apple-mobile-web-app-title" content="Popcorn">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <link rel="stylesheet" href="app.css">
@@ -50,7 +50,7 @@
       <div class="hero-text"><p class="eyebrow">Up next</p><h2 id="heroTitle"></h2><p id="heroMeta" class="meta"></p>
         <div class="row"><button id="heroDone" class="btn white"><svg><use href="#i-check"/></svg>Watched</button><button id="heroPick" class="btn glass"><svg><use href="#i-dice"/></svg>Pick for me</button></div></div>
     </div>
-    <div id="empty" class="empty" hidden><div class="fan" aria-hidden="true"><i></i><i></i><i></i></div><h2 id="emptyHead"></h2><p id="emptyText"></p><button id="emptyAdd" class="btn white"><svg><use href="#i-search"/></svg>Find a movie</button></div>
+    <div id="empty" class="empty" hidden><div class="fan" aria-hidden="true"><i></i><i></i><i></i></div><h2 id="emptyHead"></h2><p id="emptyText"></p><button id="emptyAdd" class="btn white"><svg><use href="#i-search"/></svg>Find a movie</button><button id="emptyRestore" class="text-btn">Bring back a backup</button></div>
     <section id="listBox" hidden>
       <div class="head"><h1 id="listHead">My List</h1><button id="sort" class="text-btn"><svg><use href="#i-sort"/></svg><span id="sortLabel"></span></button></div>
       <div class="chips" id="filters" role="group" aria-label="Filter"></div>
@@ -87,6 +87,7 @@
 </div>
 
 <div id="layers"></div>
+<input id="restore" type="file" accept="application/json,.json" aria-label="Backup file" hidden>
 <div id="toast" class="toast" role="status"><span id="msg"></span><button id="undo">Undo</button></div>
 </body>
 </html>
