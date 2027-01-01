@@ -1,0 +1,1083 @@
+import { norm, length, trim, match, SORTS, arrange, count, stats, suggest, MOODS, fits, readBackup, cleanExtra } from './logic.js';
+
+const PHOTO_API = 'https://dailyjoy-push.asser1811.workers.dev/photo';
+const SYNC_API = 'https://my-movies-sync.asser1811.workers.dev';
+const INFO_API = 'https://v3-cinemeta.strem.io';   // free movie details, no key and no account
+const $ = id => document.getElementById(id);
+const calm = matchMedia('(prefers-reduced-motion:reduce)');
+const SPRING = 'cubic-bezier(.22,1,.36,1)';
+let movies = [], tab = 'list', ready = false;
+
+/* ---------- small helpers ---------- */
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || (v === false && !k.startsWith('aria-'))) continue;
+    if (k === 'class') n.className = v; else if (k.startsWith('on')) n[k] = v; else if (k === 'text') n.textContent = v; else n.setAttribute(k, v === true && !k.startsWith('aria-') ? '' : v);
+  }
+  n.append(...kids.filter(k => k != null && k !== false));
+  return n;
+}
+function icon(name) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + name); s.append(u);
+  return s;
+}
+const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const isoDay = t => { const d = new Date(t); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); };
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+const move = (n, frames, ms = 420, easing = SPRING) => n.animate(frames, { duration: calm.matches ? 1 : ms, easing, fill: 'both' });
+// A light tap under the finger where the iPhone allows it: flipping a hidden system switch.
+const tick = (() => {
+  const label = el('label', { style: 'position:fixed;left:-99px;top:0;opacity:0', 'aria-hidden': 'true' }, el('input', { type: 'checkbox', switch: true, tabindex: '-1' }));
+  document.body.append(label);
+  return () => { try { navigator.vibrate ? navigator.vibrate(8) : label.click(); } catch { /* only a nicety */ } };
+})();
+
+/* ---------- movies and their photos live in this browser, in IndexedDB ---------- */
+const opening = new Promise((ok, no) => {
+  const q = indexedDB.open('my-movies', 1);
+  q.onupgradeneeded = () => q.result.createObjectStore('movies', { keyPath: 'id' });
+  q.onsuccess = () => ok(q.result);
+  q.onerror = () => no(q.error);
+});
+async function store(mode, run) {
+  const tx = (await opening).transaction('movies', mode), q = run(tx.objectStore('movies'));
+  return new Promise((ok, no) => {
+    tx.oncomplete = () => ok(q?.result);
+    tx.onerror = tx.onabort = () => no(tx.error);
+  });
+}
+const get = id => store('readonly', s => s.get(id));
+const records = () => store('readonly', s => s.getAll());
+// dirty marks a change that the other devices don't have yet; a removed movie waits as a marker until they do.
+const saved = async () => { await refresh(); sync(); };
+async function put(record) { await store('readwrite', s => s.put({ ...record, dirty: crypto.randomUUID() })); navigator.storage?.persist?.(); await saved(); }
+// Changes one movie as it is right now, so two changes at once never undo each other. `quiet`: found by the app, not worth syncing.
+async function patch(id, fn, quiet) {
+  await store('readwrite', s => {
+    const q = s.get(id);
+    q.onsuccess = () => { const now = q.result; if (now && !now.deleted) { const next = fn(now); if (next) s.put(quiet ? next : { ...next, dirty: crypto.randomUUID() }); } };
+    return q;
+  });
+  if (quiet) await refresh(); else await saved();
+}
+const extra = (id, more) => patch(id, m => ({ ...m, extra: cleanExtra({ ...m.extra, ...more }) }));
+const SYNC = '_sync';   // the sync code and position sit beside the movies under this id, so both change together
+async function refresh() {
+  movies = (await records()).filter(r => r.id !== SYNC && !r.deleted);
+  for (const m of movies) if (m.info && m.info.id !== m.extra?.imdb) m.info = null;
+  render();
+}
+const byId = id => movies.find(m => m.id === id);
+const byFilm = imdb => movies.find(m => m.extra?.imdb === imdb);
+const guard = async run => { try { await run(); return true; } catch (e) { console.error(e); toast('That didn’t save. This device may be out of space.'); return false; } };
+
+/* ---------- sync between devices ---------- */
+const SYNC_ERRORS = { no_list: 'No list has that code. Check it and try again.', busy: 'Too many tries. Wait a minute, then try again.', full: 'Your synced list is full. Remove some movies first.', no_room: 'No more synced lists can be made.' };
+async function syncApi(path, body) {
+  const res = await fetch(SYNC_API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
+  const data = await res.json();
+  if (!res.ok) throw Object.assign(Error(SYNC_ERRORS[data.error] || 'Syncing isn’t working right now.'), { known: true });
+  return data;
+}
+async function syncOnce() {
+  for (;;) {
+    const all = await records(), me = all.find(r => r.id === SYNC);
+    if (!me) return false;
+    const waiting = all.filter(r => r.dirty), sent = waiting.slice(0, 4);
+    const got = await syncApi('/sync', { code: me.code, since: me.cursor, changes: sent.map(({ id, title, watchedAt, photo, added, extra, deleted }) => ({ id, movie: deleted ? null : { title, watchedAt, photo, added, extra: cleanExtra(extra) } })) });
+    // One transaction, so a change made meanwhile is never overwritten or marked as sent.
+    await store('readwrite', s => {
+      const q = s.get(SYNC);
+      q.onsuccess = () => {
+        if (q.result?.code !== me.code) return;
+        s.put({ ...me, cursor: got.cursor });
+        for (const { id, dirty } of sent) {
+          const now = s.get(id);
+          now.onsuccess = () => {
+            if (now.result?.dirty !== dirty) return;
+            if (now.result.deleted) s.delete(id); else s.put({ ...now.result, dirty: null });
+          };
+        }
+        for (const { id, movie } of got.changes) {
+          const now = s.get(id);
+          now.onsuccess = () => {
+            if (now.result?.dirty) return;
+            if (!movie) return s.delete(id);
+            // A device with an older app sends no extras: keep the ones here.
+            s.put({ ...now.result, ...movie, extra: movie.extra || now.result?.extra || {}, id, dirty: null });
+          };
+        }
+      };
+      return q;
+    });
+    if (got.changes.length) await refresh();
+    if (!got.more && waiting.length === sent.length) return true;
+  }
+}
+let syncing = null, again = false, syncText = '';
+const setSync = t => { syncText = t; const n = $('syncState'); if (n) n.textContent = t; };
+function sync() {
+  again = true;
+  return syncing ??= (async () => {
+    try {
+      let on;
+      while (again) { again = false; on = await syncOnce(); }
+      setSync(on ? 'Up to date.' : '');
+    } catch (e) {
+      console.error(e);
+      setSync((e.known ? e.message : 'Can’t connect.') + ' Your changes are safe here and will sync later.');
+    } finally { syncing = null; }
+  })();
+}
+async function link(code) {
+  const all = await records();
+  await store('readwrite', s => {
+    for (const r of all) if (r.deleted) s.delete(r.id); else s.put({ ...r, dirty: crypto.randomUUID() });
+    return s.put({ id: SYNC, code, cursor: 0 });
+  });
+  navigator.storage?.persist?.();
+  setSync('Syncing…');
+  sync();
+}
+
+/* ---------- movie details from the web, kept on the phone for next time ---------- */
+const DATA = 'my-movies-data';
+async function web(path, hours, shape) {
+  const url = INFO_API + path, box = await caches.open(DATA).catch(() => null);
+  const old = await box?.match(url).then(r => r?.json()).catch(() => null);
+  if (old && Date.now() - old.at < hours * 36e5) return old.data;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!res.ok) throw Error('status ' + res.status);
+    const data = shape(await res.json());
+    await box?.put(url, new Response(JSON.stringify({ at: Date.now(), data }))).catch(() => {});
+    return data;
+  } catch (e) { if (old) return old.data; throw e; }
+}
+const films = d => (d.metas || []).map(trim).filter(Boolean);
+const catalog = (id, opts = '', hours = 12) => web(`/catalog/movie/${id}${opts && '/' + opts}.json`, hours, films);
+const lookup = id => web(`/meta/movie/${id}.json`, 24 * 14, d => { const f = trim(d.meta); if (!f) throw Error('no details'); return { ...f, id }; });
+const searches = new Map();
+async function searchFilms(q) {
+  const k = norm(q);
+  if (!searches.has(k)) searches.set(k, catalog('top', 'search=' + encodeURIComponent(q), 24).catch(e => { searches.delete(k); throw e; }));
+  return searches.get(k);
+}
+
+// Fills in year, length, genres and the rest for movies that only have a title. Keeps their title and photo.
+let filling = false;
+async function fill() {
+  if (filling || !navigator.onLine) return;
+  filling = true;
+  try {
+    for (;;) {
+      const m = movies.find(x => !x.info && (x.extra?.imdb || x.tried !== x.title));
+      if (!m) break;
+      const id = m.extra?.imdb || match(m.title, await searchFilms(m.title))?.id, info = id ? await lookup(id) : null;
+      await patch(m.id, now => now.title !== m.title || (now.extra?.imdb && now.extra.imdb !== id) ? null
+        : info ? { ...now, info, extra: { ...now.extra, imdb: id } } : { ...now, tried: m.title }, true);
+      if (!info && !m.photo) await addPhotoLater(m.id, m.title);
+    }
+  } catch (e) { console.error(e); } finally { filling = false; }   // no internet: the next opening tries again
+}
+
+const REASONS = { limit: 'That’s all the photo searches for today. Try again tomorrow.', month_used_up: 'This month’s photo searches are used up.' };
+async function findPhotos(title) {
+  const res = await fetch(PHOTO_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: title.slice(0, 66) + ' movie poster' }), signal: AbortSignal.timeout(30000) });
+  const data = await res.json();
+  if (!res.ok) throw Error(REASONS[data.error] || 'The photo search isn’t working right now.');
+  return data.photos.map(p => p.src).filter(src => /^data:image\/(jpeg|png|webp);base64,[a-z\d+/=]+$/i.test(src));
+}
+async function addPhotoLater(id, title) {
+  try { const [photo] = await findPhotos(title); if (photo) await patch(id, m => m.photo || m.title !== title ? null : { ...m, photo }); } catch (e) { console.error(e); }
+}
+async function toJpeg(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const scale = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight)), canvas = el('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', .82);
+  } finally { URL.revokeObjectURL(url); }
+}
+
+/* ---------- message with Undo ---------- */
+let undoRun = null, toastTimer;
+function toast(text, run) {
+  undoRun = run || null;
+  $('msg').textContent = text;
+  $('undo').hidden = !run;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, run ? 6000 : 3500);
+}
+function hideToast() { $('toast').classList.remove('show'); undoRun = null; }
+$('undo').onclick = async () => { const run = undoRun; hideToast(); if (run) await guard(run); };
+
+/* ---------- what you can do with a movie ---------- */
+async function addFilm(f, watched) {
+  if (byFilm(f.id)) return byFilm(f.id).id;
+  const id = crypto.randomUUID();
+  tick();
+  // Search results lack some details; fill() completes them.
+  const whole = f.mins && f.genres.length;
+  if (!await guard(() => put({ id, title: f.name, watchedAt: watched ? Date.now() : null, photo: null, added: Date.now(), extra: { imdb: f.id }, info: whole ? f : null, poster: f.poster }))) return null;
+  toast(watched ? f.name + ' marked as watched' : 'Added to My List', () => put({ id, deleted: true }));
+  fill();
+  return id;
+}
+async function setWatched(id, on) {
+  const m = byId(id);
+  if (!m) return;
+  tick();
+  const back = { watchedAt: m.watchedAt, extra: m.extra };
+  if (await guard(() => patch(id, x => ({ ...x, watchedAt: on ? Date.now() : null, extra: { ...x.extra, pin: undefined } })))) toast(on ? m.title + ' marked as watched' : m.title + ' is back on My List', () => patch(id, x => ({ ...x, ...back })));
+}
+async function removeMovie(id) {
+  const { dirty, ...m } = await get(id);
+  if (await guard(() => put({ id, deleted: true }))) toast('Removed ' + m.title, () => put(m));
+}
+const pin = id => { tick(); return guard(() => extra(id, { pin: Date.now() })).then(ok => ok && toast(byId(id).title + ' is up next')); };
+async function share(v) {
+  const text = v.title + (v.year ? ' (' + v.year + ')' : ''), url = v.imdb ? 'https://www.imdb.com/title/' + v.imdb + '/' : undefined;
+  try {
+    if (navigator.share) await navigator.share({ title: text, text, url });
+    else { await navigator.clipboard.writeText(url ? text + ' ' + url : text); toast('Copied'); }
+  } catch (e) { if (e.name !== 'AbortError') toast('Sharing isn’t working right now.'); }
+}
+
+// One shape for a saved movie and for a film from the web.
+function view(x) {
+  const m = x.film ? byFilm(x.film.id) : byId(x.id), f = m?.info || x.film || null;
+  if (!m && !f) return null;
+  return { m, f, id: m?.id, imdb: m?.extra?.imdb || f?.id, title: m?.title || f.name, year: f?.year || '', photo: m?.photo || f?.poster || m?.poster || null, extra: m?.extra || {}, watchedAt: m?.watchedAt || null };
+}
+
+/* ---------- pictures ---------- */
+const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+function setPic(pic, src, title) {
+  if (pic.dataset.for === (src || '') + '|' + title) return;
+  pic.dataset.for = (src || '') + '|' + title;
+  pic.style.setProperty('--h', hue(title));
+  pic.replaceChildren(el('span', { text: title }));
+  if (!src) return;
+  const img = el('img', { alt: '', decoding: 'async', loading: src.startsWith('data:') ? null : 'lazy' });
+  img.onload = () => img.classList.add('on');
+  img.onerror = () => img.remove();
+  img.src = src;
+  if (img.complete && img.naturalWidth) img.classList.add('on');
+  pic.append(img);
+}
+const picture = (src, title) => { const p = el('span', { class: 'pic', 'aria-hidden': 'true' }); setPic(p, src, title); return p; };
+const bigger = u => u?.replace('/poster/small/', '/poster/large/');
+
+// Keeps the same elements for the same movies, so nothing flashes and pressed posters stay put.
+function keyed(box, items, key, make, update) {
+  box.cards ??= new Map();
+  const live = new Set(items.map(key));
+  for (const [k, n] of box.cards) if (!live.has(k)) { n.remove(); box.cards.delete(k); }
+  items.forEach((item, i) => {
+    const k = key(item);
+    let n = box.cards.get(k);
+    if (!n) box.cards.set(k, n = make(item));
+    update(n, item);
+    if (box.children[i] !== n) box.insertBefore(n, box.children[i] || null);
+  });
+}
+const movieCard = m => {
+  const pic = el('span', { class: 'pic', 'aria-hidden': 'true' }), tile = el('button', { class: 'tile' }, pic, el('span', { class: 'cap' }), el('span', { class: 'sub' }));
+  tile.onclick = () => openMovie({ id: m.id }, pic);
+  hold(tile, () => movieMenu({ id: m.id }, pic));
+  return el('li', { class: 'card' }, tile);
+};
+function fillMovieCard(li, m) {
+  const [pic, cap, sub] = li.firstChild.children;
+  setPic(pic, m.photo || m.info?.poster || m.poster, m.title);
+  cap.textContent = m.title;
+  li.querySelector('.mini')?.remove();
+  sub.textContent = m.watchedAt ? (m.extra?.rating ? '' : day(m.watchedAt)) : [m.info?.year, length(m.info?.mins)].filter(Boolean).join(' · ');
+  sub.hidden = !sub.textContent;
+  if (m.watchedAt && m.extra?.rating) li.firstChild.append(el('span', { class: 'stars mini', role: 'img', 'aria-label': m.extra.rating + ' stars', style: '--v:' + m.extra.rating }));
+}
+const filmCard = (f, tag = 'li') => {
+  const pic = picture(f.poster, f.name), plus = el('button', { class: 'quick' }, el('span', {}, icon('plus')));
+  const tile = el('button', { class: 'tile', onclick: () => openMovie({ film: f }, pic) }, pic, el('span', { class: 'cap', text: f.name }), el('span', { class: 'sub', text: [f.year, f.rating ? '★ ' + f.rating.toFixed(1) : ''].filter(Boolean).join(' · ') }));
+  hold(tile, () => movieMenu({ film: f }, pic));
+  plus.onclick = () => quickAdd(f, pic);
+  const li = el(tag, { class: 'card', 'data-film': f.id }, tile, plus);
+  markQuick(li);
+  return li;
+};
+const quickAdd = (f, pic) => { if (byFilm(f.id)) openMovie({ film: f }, pic); else addFilm(f); };
+function markQuick(n) {
+  const has = !!byFilm(n.dataset.film), b = n.querySelector('.quick');
+  if (!b || (b.dataset.in === String(has))) return;
+  b.dataset.in = has;
+  b.classList.toggle('in', has);
+  b.setAttribute('aria-label', has ? 'On your list' : 'Add to My List');
+  b.firstChild.replaceChildren(icon(has ? 'check' : 'plus'));
+}
+
+/* ---------- the three pages ---------- */
+const prefs = (() => { try { return JSON.parse(localStorage.getItem('my-movies.prefs')) || {}; } catch { return {}; } })();
+const keep = () => { try { localStorage.setItem('my-movies.prefs', JSON.stringify(prefs)); } catch { /* the choice lasts until closing */ } };
+const filter = { genre: null, short: false };
+let upNext = null;
+
+function render() {
+  const todo = arrange(movies.filter(m => !m.watchedAt)), seen = movies.filter(m => m.watchedAt).sort((a, b) => b.watchedAt - a.watchedAt);
+  upNext = todo[0] || null;
+  $('hero').hidden = !upNext;
+  $('empty').hidden = !!upNext || !ready;
+  if (upNext) {
+    const pic = $('heroOpen').firstChild || $('heroOpen').appendChild(el('span', { class: 'pic' })), f = upNext.info;
+    setPic(pic, upNext.photo || bigger(f?.poster || upNext.poster), upNext.title);
+    $('heroTitle').textContent = upNext.title;
+    $('heroOpen').setAttribute('aria-label', 'Open ' + upNext.title);
+    $('heroMeta').textContent = [f?.year, length(f?.mins), f?.genres[0]].filter(Boolean).join(' · ');
+    $('heroPick').hidden = todo.length < 2;
+  } else {
+    $('emptyHead').textContent = seen.length ? 'All watched. What’s next?' : 'What do you want to watch?';
+    $('emptyText').textContent = seen.length ? 'Find something new, or look through Discover.' : 'Save every movie someone mentions, then let the app pick one for tonight.';
+  }
+
+  const rest = todo.slice(1), genres = count(rest.flatMap(m => m.info?.genres || [])).slice(0, 8).map(g => g[0]);
+  if (filter.genre && !genres.includes(filter.genre)) filter.genre = null;
+  $('listBox').hidden = !rest.length;
+  const chips = [['All', !filter.genre && !filter.short, () => { filter.genre = null; filter.short = false; }], ['Under 2h', filter.short, () => { filter.short = !filter.short; }],
+    ...genres.map(g => [g, filter.genre === g, () => { filter.genre = filter.genre === g ? null : g; }])];
+  keyed($('filters'), chips, c => c[0], () => el('button', { class: 'chip' }), (n, [text, on, run]) => { n.textContent = text; n.setAttribute('aria-pressed', on); n.onclick = () => { tick(); run(); render(); }; });
+  $('filters').hidden = !genres.length;
+  $('sortLabel').textContent = SORTS[prefs.sort] || SORTS.added;
+  const shown = arrange(rest, { ...filter, sort: prefs.sort });
+  keyed($('todo'), shown, m => m.id, movieCard, fillMovieCard);
+  $('noneFit').hidden = shown.length > 0;
+
+  $('noneSeen').hidden = seen.length > 0 || !ready;
+  const months = [];
+  for (const m of seen) {
+    const d = new Date(m.watchedAt), k = d.getFullYear() + '-' + d.getMonth();
+    if (months.at(-1)?.k !== k) months.push({ k, name: d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), list: [] });
+    months.at(-1).list.push(m);
+  }
+  keyed($('seen'), months, x => x.k, x => el('section', {}, el('div', { class: 'month' }, el('h2', { text: x.name }), el('span')), el('ul', { class: 'grid' })), (n, x) => {
+    n.querySelector('.month span').textContent = plural(x.list.length, 'movie');
+    keyed(n.lastChild, x.list, m => m.id, movieCard, fillMovieCard);
+  });
+  $('statsCard').hidden = !seen.length;
+  if (seen.length) {
+    const year = new Date(seen[0].watchedAt).getFullYear(), s = stats(seen, year);
+    $('statsCard').replaceChildren(el('span', {}, el('b', { text: 'Your ' + year + ' in movies' }), plural(s.total, 'movie') + (s.hours ? ', ' + plural(s.hours, 'hour') : '') + (s.average ? ', ' + s.average.toFixed(1) + '★ average' : '')), icon('next'));
+    $('statsCard').onclick = () => openStats(year);
+  }
+  for (const n of document.querySelectorAll('[data-film]')) markQuick(n);
+  for (const l of layers) l.update?.();
+}
+
+const pages = { list: $('page-list'), discover: $('page-discover'), seen: $('page-seen') };
+function show(name) {
+  if (name === tab) return pages[tab].scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
+  tick();
+  const at = Object.keys(pages);
+  pages[tab].hidden = true;
+  const from = at.indexOf(tab) < at.indexOf(name) ? 18 : -18;
+  tab = name;
+  pages[tab].hidden = false;
+  move(pages[tab], [{ opacity: 0, transform: `translateX(${from}px)` }, { opacity: 1, transform: 'none' }], 300).onfinish = e => e.target.cancel();
+  $('glow').style.transform = `translateX(${at.indexOf(name) * 100}%)`;
+  for (const b of document.querySelectorAll('[data-tab]')) if (b.dataset.tab === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  if (name === 'discover') discover();
+}
+for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => show(b.dataset.tab);
+pages.list.onscroll = () => pages.list.classList.toggle('scrolled', pages.list.scrollTop > (upNext ? $('hero').offsetHeight - 30 : 60));
+for (const p of [pages.discover, pages.seen]) p.onscroll = () => p.classList.toggle('scrolled', p.scrollTop > 54);
+
+/* ---------- discover ---------- */
+const GENRES = ['Action', 'Comedy', 'Romance', 'Drama', 'Thriller', 'Horror', 'Sci-Fi', 'Fantasy', 'Animation', 'Family', 'Adventure', 'Crime', 'Mystery', 'History', 'Documentary'];
+let shelves = null, browsing = null, loadedAt = 0;
+function genreChips() {
+  keyed($('genres'), GENRES, g => g, g => el('button', { class: 'chip', text: g, onclick: () => browse(browsing === g ? null : g) }), (n, g) => n.setAttribute('aria-pressed', browsing === g));
+}
+const ghosts = n => Array.from({ length: n }, () => el('li', { class: 'ghost' }));
+const shelf = (title, kids, wide) => el('section', { class: 'shelf' }, title && el('h2', { text: title }), el('ul', { class: 'reel' + (wide ? ' wide' : '') }, ...kids));
+function wideCard(f) {
+  const pic = el('span', { class: 'pic' }), over = el('span', { class: 'over' }, el('b', { text: f.name }), [f.year, f.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · '));
+  setPic(pic, f.back, f.name);
+  pic.firstChild.remove();
+  if (f.logo) { const l = el('img', { class: 'logo', alt: '' }); l.onload = () => { l.classList.add('on'); over.classList.add('haslogo'); }; l.onerror = () => l.remove(); l.src = f.logo; pic.append(l); }
+  pic.append(over);
+  const li = el('li', { class: 'card', 'data-film': f.id }, el('button', { class: 'tile', 'aria-label': f.name, onclick: () => openMovie({ film: f }, pic) }, pic), el('button', { class: 'quick', onclick: () => quickAdd(f, pic) }, el('span', {}, icon('plus'))));
+  hold(li.firstChild, () => movieMenu({ film: f }, pic));
+  markQuick(li);
+  return li;
+}
+const offline = retry => el('div', { class: 'note' }, 'Can’t reach the movie library. Check your internet.', el('br'), el('button', { class: 'btn', text: 'Try again', onclick: retry }));
+async function discover() {
+  genreChips();
+  if (browsing || (shelves && Date.now() - loadedAt < 6 * 36e5)) return;
+  loadedAt = Date.now();
+  if (!shelves) $('rows').replaceChildren(shelf('', ghosts(2), true), shelf('Popular now', ghosts(5)));
+  const y = new Date().getFullYear();
+  const [top, fresh, before, best] = (await Promise.allSettled([catalog('top'), catalog('year', 'genre=' + y), catalog('year', 'genre=' + (y - 1)), catalog('imdbRating')])).map(r => r.value || []);
+  if (!top.length && !best.length) { loadedAt = 0; if (!shelves) $('rows').replaceChildren(offline(discover)); return; }
+  shelves = true;
+  // A year that has just begun has few films, so last year's fill the shelf up.
+  const recent = [...fresh, ...before].slice(0, 20), own = suggest(movies, [...top, ...recent, ...best]), cards = list => list.map(f => filmCard(f));
+  const head = [...top.slice(0, 20).filter(f => f.back && !byFilm(f.id)), ...top].slice(0, 6);
+  $('rows').replaceChildren(...[
+    shelf('', [...new Set(head)].map(wideCard), true),
+    own.length > 3 && shelf('Because of what you like', cards(own)),
+    top.length && shelf('Popular now', cards(top.slice(0, 20))),
+    recent.length && shelf('New movies', cards(recent)),
+    best.length && shelf('Loved by everyone', cards(best.slice(0, 20)))
+  ].filter(Boolean));
+}
+let moreSeen = null, page = 0, loading = false;
+async function browse(genre) {
+  tick();
+  browsing = genre;
+  page = 0; loading = false;
+  genreChips();
+  $('rows').hidden = !!genre;
+  $('genreGrid').hidden = !genre;
+  moreSeen?.disconnect();
+  if (!genre) return discover();
+  $('genreGrid').replaceChildren(...ghosts(12));
+  await nextPage(genre);
+  moreSeen = new IntersectionObserver(x => { if (x[0].isIntersecting) nextPage(genre); }, { root: pages.discover, rootMargin: '600px' });
+  if (browsing === genre) moreSeen.observe($('more'));
+}
+async function nextPage(genre) {
+  if (loading || browsing !== genre || page < 0) return;
+  loading = true;
+  const first = !page, skip = $('genreGrid').querySelectorAll('.card').length;
+  try {
+    const list = await catalog('top', 'genre=' + genre + (first ? '' : '&skip=' + skip));
+    if (browsing !== genre) return;
+    if (first) $('genreGrid').replaceChildren();
+    const have = new Set([...$('genreGrid').children].map(n => n.dataset.film)), add = list.filter(f => !have.has(f.id));
+    $('genreGrid').append(...add.map(f => filmCard(f)));
+    page = add.length ? page + 1 : -1;
+  } catch { if (browsing === genre && first) $('genreGrid').replaceChildren(el('li', { style: 'grid-column:1/-1' }, offline(() => browse(genre)))); }
+  finally { if (browsing === genre) loading = false; }
+}
+
+/* ---------- layers: everything that opens on top. Only the top one can be used. ---------- */
+const layers = [];
+function pushLayer(node, layer) {
+  const before = document.activeElement;
+  const l = { node, before, ...layer };
+  (layers.at(-1)?.node || $('app')).inert = true;
+  layers.push(l);
+  $('layers').append(node);
+  return l;
+}
+function dropLayer(l) {
+  const i = layers.indexOf(l);
+  if (i < 0) return;
+  layers.splice(i, 1);
+  l.node.inert = true;
+  (layers.at(-1)?.node || $('app')).inert = false;
+  if (l.before?.isConnected && l.before !== document.body) l.before.focus({ preventScroll: true });
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') layers.at(-1)?.close(); });
+
+/* Follows a finger that pulls a layer away: down from the top of its content, or in from the left edge. */
+function pull(node, { scroller, side, onMove, onEnd }) {
+  let x0, y0, mode, top, edge, last, speed;
+  node.addEventListener('touchstart', e => {
+    mode = e.touches.length > 1 || e.target.closest('.rate,input,textarea,.reel,.spin') && !(side && e.touches[0].clientX < 26) ? 'no' : null;
+    ({ clientX: x0, clientY: y0 } = e.touches[0]);
+    const inner = scroller();
+    top = !inner.contains(e.target) || inner.scrollTop <= 0;
+    edge = side && x0 - node.getBoundingClientRect().left < 26;
+    last = [x0, y0, e.timeStamp]; speed = 0;
+  }, { passive: true });
+  node.addEventListener('touchmove', e => {
+    if (mode === 'no') return;
+    const { clientX, clientY } = e.touches[0], dx = clientX - x0, dy = clientY - y0;
+    if (!mode) {
+      if (Math.hypot(dx, dy) < 7) { if (((top && dy > 0) || edge) && e.cancelable) e.preventDefault(); return; }
+      mode = edge && dx > Math.abs(dy) ? 'x' : top && dy > Math.abs(dx) ? 'y' : 'no';
+      if (mode === 'no') return;
+    }
+    if (e.cancelable) e.preventDefault();
+    const now = mode === 'x' ? clientX - last[0] : clientY - last[1];
+    speed = now / Math.max(1, e.timeStamp - last[2]);
+    last = [clientX, clientY, e.timeStamp];
+    onMove(Math.max(0, mode === 'x' ? dx : dy), dx, dy, mode);
+  }, { passive: false });
+  const end = e => {
+    if (mode !== 'x' && mode !== 'y') return;
+    const far = Math.max(0, mode === 'x' ? last[0] - x0 : last[1] - y0);
+    mode = 'no';
+    onEnd(e.type === 'touchend' && (far > 110 || (far > 24 && speed > .45)));
+  };
+  node.addEventListener('touchend', end);
+  node.addEventListener('touchcancel', end);
+}
+
+/* ---------- press and hold ---------- */
+function hold(node, run) {
+  let timer, at, held = false;
+  const stop = () => clearTimeout(timer);
+  node.addEventListener('touchstart', e => {
+    held = false;
+    if (e.touches.length > 1) return stop();
+    at = e.touches[0];
+    timer = setTimeout(() => { held = true; tick(); run(); }, 420);
+  }, { passive: true });
+  node.addEventListener('touchmove', e => { const t = e.touches[0]; if (Math.hypot(t.clientX - at.clientX, t.clientY - at.clientY) > 9) stop(); }, { passive: true });
+  node.addEventListener('touchend', e => { stop(); if (held && e.cancelable) e.preventDefault(); });   // no tap after a hold
+  node.addEventListener('touchcancel', stop);
+  node.addEventListener('contextmenu', e => { e.preventDefault(); if (e.pointerType === 'mouse' || !('ontouchstart' in window)) run(); });
+}
+function openMenu(from, items, lift) {
+  const r = from.getBoundingClientRect(), W = innerWidth, H = innerHeight, menu = el('div', { class: 'menu glass', role: 'menu' }), high = items.length * 46 + 12;
+  const node = el('div', { class: 'layer ctx' }, el('div', { class: 'scrim' }), menu);
+  let box = r, clone;
+  if (lift) {
+    const w = Math.min(190, r.width * 1.35), h = w * r.height / r.width, top = Math.min(Math.max(70, r.top - (h - r.height) / 2), Math.max(70, H - high - h - 40));
+    const left = Math.min(Math.max(18, r.left - (w - r.width) / 2), W - w - 18);
+    box = { left, top, width: w, height: h, right: left + w, bottom: top + h };
+    clone = el('div', { class: 'lift', style: `left:${left}px;top:${top}px;width:${w}px;height:${h}px` }, from.cloneNode(true));
+    clone.firstChild.style.cssText += ';height:100%;aspect-ratio:auto';
+    node.append(clone);
+    from.style.visibility = 'hidden';
+    move(clone, [{ transform: `translate(${r.left - left}px,${r.top - top}px) scale(${r.width / w})`, transformOrigin: '0 0' }, { transform: 'none', transformOrigin: '0 0' }], 380);
+  }
+  const below = box.bottom + 12 + high < H - 10, x = Math.min(Math.max(14, box.left + box.width / 2 < W / 2 ? box.left : box.right - 250), W - 264);
+  menu.style.left = x + 'px';
+  menu.style.top = (below ? box.bottom + 12 : Math.max(14, box.top - high - 12)) + 'px';
+  menu.style.transformOrigin = (box.left + box.width / 2 < W / 2 ? 'left' : 'right') + (below ? ' top' : ' bottom');
+  move(node.firstChild, [{ opacity: 0 }, { opacity: 1 }], 220);
+  move(menu, [{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'none' }], 340);
+  const l = pushLayer(node, { close: done });
+  function done() {
+    if (!layers.includes(l)) return;
+    dropLayer(l);
+    move(menu, [{ opacity: 0, transform: 'scale(.8)' }], 180);
+    if (clone) { const now = from.getBoundingClientRect(); move(clone, [{ transform: `translate(${now.left - box.left}px,${now.top - box.top}px) scale(${now.width / box.width || 1})`, transformOrigin: '0 0' }], 240); }
+    move(node.firstChild, [{ opacity: 0 }], 240).onfinish = () => { from.style.visibility = ''; node.remove(); };
+  }
+  node.firstChild.onclick = done;
+  for (const it of items) menu.append(el('button', { role: 'menuitem', class: it.danger ? 'danger' : null, onclick: () => { done(); it.run(); } }, el('span', { text: it.label }), icon(it.on ? 'check' : it.icon)));
+  if (items.length && matchMedia('(hover:hover)').matches) menu.firstChild.focus({ preventScroll: true });
+}
+function movieMenu(x, pic) {
+  const v = view(x);
+  if (!v) return;
+  const items = [];
+  if (!v.m) items.push({ label: 'Add to My List', icon: 'plus', run: () => addFilm(v.f) }, { label: 'I’ve watched it', icon: 'seen', run: () => addFilm(v.f, true) });
+  else if (v.watchedAt) items.push({ label: 'Back to My List', icon: 'back', run: () => setWatched(v.id, false) });
+  else items.push({ label: 'Mark watched', icon: 'check', run: () => setWatched(v.id, true) }, { label: 'Watch next', icon: 'pin', run: () => pin(v.id) });
+  items.push({ label: 'Share', icon: 'share', run: () => share(v) });
+  if (v.m) items.push({ label: 'Remove', icon: 'trash', danger: true, run: () => removeMovie(v.id) });
+  openMenu(pic, items, true);
+}
+
+/* ---------- sheets ---------- */
+function openSheet(title, fillIn, { full, onclose } = {}) {
+  const scrim = el('div', { class: 'scrim' }), scroll = el('div', { class: 'scroll' });
+  const x = el('button', { class: 'round', 'aria-label': 'Close' }, icon('close'));
+  const panel = el('div', { class: 'sheet' + (full ? ' full' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' }, el('div', { class: 'grab' }), el('div', { class: 'title' }, el('h2', { text: title }), x), scroll);
+  const node = el('div', { class: 'layer' }, scrim, panel), l = pushLayer(node, { close });
+  let shift = 0;
+  function close() {
+    if (!layers.includes(l)) return;
+    document.activeElement?.blur?.();
+    dropLayer(l);
+    if (!layers.length) $('app').classList.remove('behind');
+    onclose?.();
+    panel.getAnimations().forEach(a => a.cancel());
+    move(scrim, [{ opacity: 0 }], 260);
+    move(panel, [{ transform: `translateY(${shift}px)` }, { transform: 'translateY(105%)' }], 300, 'cubic-bezier(.4,0,.7,.4)').onfinish = () => node.remove();
+  }
+  l.update = fillIn(scroll, close, l) || null;
+  if (layers.length === 1) $('app').classList.add('behind');
+  move(scrim, [{ opacity: 0 }, { opacity: 1 }], 300).onfinish = e => e.target.cancel();
+  move(panel, [{ transform: 'translateY(100%)' }, { transform: 'none' }], 460).onfinish = e => e.target.cancel();
+  panel.focus({ preventScroll: true });
+  scrim.onclick = x.onclick = close;
+  pull(panel, {
+    scroller: () => scroll,
+    onMove: d => { shift = d; panel.style.transform = `translateY(${d}px)`; scrim.style.opacity = Math.max(.2, 1 - d / 600); },
+    onEnd: go => { if (go) return close(); scrim.style.opacity = ''; panel.style.transform = ''; move(panel, [{ transform: `translateY(${shift}px)` }, { transform: 'none' }], 380).onfinish = e => e.target.cancel(); shift = 0; }
+  });
+  return l;
+}
+
+/* ---------- star rating: tap or slide, half stars count ---------- */
+function rater(value, save) {
+  const strip = el('span', { class: 'stars', style: '--v:' + value });
+  const box = el('div', { class: 'rate', role: 'slider', tabindex: '0', 'aria-label': 'Your rating', 'aria-valuemin': '0', 'aria-valuemax': '5', 'aria-valuenow': value, 'aria-valuetext': value ? value + ' stars' : 'Not rated' }, strip);
+  let now = value, down = null;
+  const set = v => { if (v === now) return; now = v; tick(); strip.style.setProperty('--v', v); box.setAttribute('aria-valuenow', v); box.setAttribute('aria-valuetext', v + ' stars'); };
+  const from = e => { const r = strip.getBoundingClientRect(); return Math.min(5, Math.max(.5, Math.ceil((e.clientX - r.left) / r.width * 10) / 2)); };
+  box.onpointerdown = e => { down = now; box.setPointerCapture(e.pointerId); set(from(e)); };
+  box.onpointermove = e => { if (down !== null) set(from(e)); };
+  box.onpointerup = () => { if (down !== null) { down = null; save(now); } };
+  box.onpointercancel = () => { if (down !== null) { set(down); down = null; } };
+  box.onkeydown = e => { const d = { ArrowRight: .5, ArrowUp: .5, ArrowLeft: -.5, ArrowDown: -.5 }[e.key]; if (d) { e.preventDefault(); set(Math.min(5, Math.max(.5, now + d))); save(now); } };
+  box.show = v => { if (down === null && v !== now) { now = v; strip.style.setProperty('--v', v); } };
+  return box;
+}
+
+/* ---------- the movie page ---------- */
+function openMovie(x, source) {
+  const first = view(x);
+  if (!first) return;
+  const scroll = el('div', { class: 'scroll' }), scrim = el('div', { class: 'scrim' });
+  const back = el('button', { class: 'glass round top-x l', 'aria-label': 'Close' }, icon('close')), more = el('button', { class: 'glass round top-x r', 'aria-label': 'More' }, icon('more'));
+  const panel = el('div', { class: 'detail', role: 'dialog', 'aria-modal': 'true', 'aria-label': first.title, tabindex: '-1' }, scroll, el('i', { class: 'veil', 'aria-hidden': 'true' }), back, more);
+  scroll.onscroll = () => panel.classList.toggle('scrolled', scroll.scrollTop > panel.offsetWidth * .9);
+  const node = el('div', { class: 'layer' }, scrim, panel);
+  const poster = el('div', { class: 'poster' }), info = el('div', { class: 'info' }), pic = el('span', { class: 'pic' });
+  poster.append(pic);
+  scroll.append(poster, info);
+  const l = pushLayer(node, { close, update: draw });
+  let details = first.f, gone = false, shape = '', shelfDone = false;
+
+  // Parts are only rebuilt when something in them changed, so typing a note or sliding stars is never interrupted.
+  const head = el('div'), acts = el('div'), mine = el('div'), text = el('div'), like = el('div');
+  info.append(head, acts, mine, text, like);
+  function now() { const v = view(x) || (details ? view({ film: details }) : null); if (v && !v.f) v.f = details; if (v && v.f && details?.id === v.f.id && !v.f.about) v.f = details; return v; }
+  function draw() {
+    const v = now();
+    if (!v || gone) return;
+    const f = v.f, state = JSON.stringify([v.title, v.photo?.length, f, v.id, v.watchedAt, { ...v.extra, rating: 0, note: 0 }]);
+    mine.rate?.show(v.extra.rating || 0);
+    if (state === shape) return;
+    shape = state;
+    const src = v.photo;
+    if (!pic.dataset.for || v.m?.photo) setPic(pic, src, v.title);
+    const large = !v.m?.photo && bigger(f?.poster);
+    if (large && pic.dataset.large !== large) {
+      pic.dataset.large = large;
+      const i = el('img', { alt: '' }); i.onload = () => i.classList.add('on'); i.onerror = () => i.remove(); i.src = large; pic.append(i);
+    }
+    if (src && !scroll.querySelector('.amb')) { const a = el('img', { class: 'amb', alt: '' }); a.onerror = () => a.remove(); a.src = src; poster.after(a); }
+
+    const name = el('h2', { class: 'name', text: v.title });
+    const bits = [f?.year, length(f?.mins), f?.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · ');
+    const meta = el('p', { class: 'meta' }, f?.rating ? el('span', { class: 'gold', text: '★ ' + f.rating.toFixed(1) + (bits ? ' · ' : '') }) : null, bits);
+    head.replaceChildren(name, meta);
+    if (f?.logo && norm(f.name) === norm(v.title)) {
+      const logo = el('img', { class: 'logo', alt: v.title });
+      logo.onload = () => name.replaceWith(logo);
+      logo.src = f.logo;
+    }
+
+    const big = (cls, ic, label, run) => el('button', { class: 'btn ' + cls, onclick: run }, icon(ic), label);
+    const main = !v.m ? [big('white', 'plus', 'My List', () => addFilm(now().f)), big('glass', 'check', 'Watched', () => addFilm(now().f, true))]
+      : v.watchedAt ? [big('glass', 'back', 'Watch it again', () => setWatched(v.id, false))]
+      : [big('white', 'check', 'Mark watched', () => setWatched(v.id, true))];
+    const circle = (ic, label, run, on) => el('button', { onclick: run, class: on ? 'on' : null }, el('i', {}, icon(ic)), label);
+    const nextUp = upNext?.id === v.id;
+    acts.replaceChildren(el('div', { class: 'acts' }, ...main), el('div', { class: 'circ' },
+      f?.trailer && circle('play', 'Trailer', () => openTrailer(v.title, f.trailer)),
+      v.m && !v.watchedAt && circle('pin', nextUp ? 'Up next' : 'Watch next', () => nextUp ? tick() : pin(v.id), nextUp),
+      el('a', { href: 'https://www.justwatch.com/eg/search?q=' + encodeURIComponent(v.title), target: '_blank', rel: 'noopener' }, el('i', {}, icon('tv')), 'Where to watch'),
+      circle('share', 'Share', () => share(now()))));
+
+    drawMine(v);
+    const facts = [['Director', f?.director.join(', ')], ['Cast', f?.cast.slice(0, 5).join(', ')], ['Genres', f?.genres.join(', ')], ['Awards', f?.awards]].filter(r => r[1]);
+    text.replaceChildren(...[f?.about && el('p', { class: 'about', text: f.about }), facts.length && el('dl', { class: 'facts' }, ...facts.map(([a, b]) => el('div', {}, el('dt', { text: a }), el('dd', { text: b }))))].filter(Boolean));
+  }
+  function drawMine(v) {
+    const kind = v.m ? v.id + !!v.watchedAt : '';
+    if (mine.kind !== kind) {
+      mine.kind = kind;
+      mine.replaceChildren();
+      mine.rate = null;
+      if (!v.m) return;
+      if (v.watchedAt) {
+        mine.rate = rater(v.extra.rating || 0, n => guard(() => extra(v.id, { rating: n })));
+        const date = el('input', { type: 'date', 'aria-label': 'Day you watched it', max: isoDay(Date.now()) });
+        date.onchange = () => { if (!date.value) return; const [y, m, d] = date.value.split('-').map(Number), t = new Date(y, m - 1, d, 12).getTime(); if (t > 0) guard(() => patch(v.id, r => ({ ...r, watchedAt: Math.min(t, Date.now()) }))); };
+        mine.date = date; mine.when = el('span', { class: 'soft' });
+        mine.append(el('div', { class: 'box mine' }, el('h3', { text: 'How was it?' }), mine.rate), el('div', { class: 'box', style: 'padding-block:2px' }, el('div', { class: 'line' }, el('span', { text: 'Watched' }), mine.when, date)));
+      }
+      const note = el('textarea', { class: 'note-in', rows: '1', maxlength: '2000', 'aria-label': 'Your note', placeholder: v.watchedAt ? 'What did you think?' : 'Who recommended it? Add a note' });
+      note.value = v.extra.note || '';
+      let t; const save = () => { clearTimeout(t); if (byId(v.id) && (byId(v.id).extra?.note || '') !== note.value.trim()) guard(() => extra(v.id, { note: note.value.trim() })); };
+      note.oninput = () => { clearTimeout(t); t = setTimeout(save, 700); };
+      note.onblur = save;
+      mine.note = save;
+      mine.append(el('label', { class: 'box', style: 'display:block' }, note));
+    }
+    if (mine.date && v.watchedAt) { mine.date.value = isoDay(v.watchedAt); mine.when.textContent = day(v.watchedAt); }
+  }
+  async function load() {
+    const v = now();
+    try {
+      if (v.imdb && !(details?.about && details?.mins)) { details = { ...details, ...await lookup(v.imdb) }; if (!byFilm(v.imdb) || !view(x).m?.info) x.film ? x.film = details : null; draw(); }
+      if (!details || shelfDone) return;
+      shelfDone = true;
+      const g = details.genres;
+      if (!g.length) return;
+      const pool = (await Promise.all(g.slice(0, 2).map(n => catalog('top', 'genre=' + n)))).flat(), seen = new Set([details.id]);
+      const close2 = pool.filter(p => !seen.has(p.id) && seen.add(p.id)).map(p => [p.genres.filter(n => g.includes(n)).length + (p.director.some(n => details.director.includes(n)) ? 2 : 0) + p.rating / 20, p]).sort((a, b) => b[0] - a[0]).slice(0, 12).map(p => p[1]);
+      if (close2.length > 2 && !gone) like.replaceChildren(shelf('More like this', close2.map(p => filmCard(p))));
+    } catch (e) { console.error(e); }
+  }
+
+  /* Opening and closing: the page is the poster, grown. */
+  const start = () => {
+    const r = source?.isConnected && source.getBoundingClientRect(), p = panel.getBoundingClientRect();
+    if (!r || !r.width || r.bottom < 0 || r.top > innerHeight || calm.matches) return null;
+    return { r, w: panel.offsetWidth, h: panel.offsetHeight, left: panel.offsetLeft, top: panel.offsetTop };
+  };
+  const small = ({ r, w, h, left, top }) => { const s = r.width / w, round = (parseFloat(getComputedStyle(source).borderRadius) || 0) / s; return { transform: `translate(${r.left - left}px,${r.top - top}px) scale(${s})`, clipPath: `inset(0 0 ${Math.max(0, h - r.height / s)}px 0 round ${round}px)` }; };
+  const FULL = { transform: 'translate(0px,0px) scale(1)', clipPath: 'inset(0 0 0px 0 round 0px)' };
+  let drag = null;
+  function close() {
+    if (gone) return;
+    gone = true;
+    mine.note?.();
+    document.activeElement?.blur?.();
+    dropLayer(l);
+    const s = start(), here = drag || FULL;
+    move(scrim, [{ opacity: scrim.style.opacity || 1 }, { opacity: 0 }], 320);
+    if (s) {
+      source.style.visibility = 'hidden';
+      for (const n of [info, back, more]) move(n, [{ opacity: 0 }], 140, 'ease');
+      move(panel, [here, small(s)], 400).onfinish = () => { source.style.visibility = ''; node.remove(); };
+      scroll.scrollTo({ top: 0, behavior: 'instant' });
+    } else move(panel, [{ ...here, opacity: 1 }, { transform: `translate(0px,${innerHeight}px) scale(.96)`, opacity: 1 }], 320).onfinish = () => node.remove();
+  }
+  back.onclick = close;
+  scrim.onclick = close;
+  more.onclick = () => {
+    const v = now();
+    openMenu(more, v.m ? [{ label: 'Edit title or photo', icon: 'edit', run: () => openEdit(v.id) }, { label: 'Wrong movie?', icon: 'swap', run: () => openSwap(v.id) }, { label: 'Remove', icon: 'trash', danger: true, run: () => { close(); removeMovie(v.id); } }] : [{ label: 'Share', icon: 'share', run: () => share(v) }]);
+  };
+  pull(panel, {
+    scroller: () => scroll, side: true,
+    onMove: (d, dx, dy) => {
+      const k = Math.min(1, d / 420), s = 1 - k * .22, w = panel.offsetWidth, h = panel.offsetHeight;
+      drag = { transform: `translate(${dx * .55 + w * (1 - s) / 2}px,${Math.max(0, dy) * .55 + h * (1 - s) / 3}px) scale(${s})`, clipPath: `inset(0 0 0px 0 round ${14 + k * 34}px)` };
+      Object.assign(panel.style, drag);
+      scrim.style.opacity = 1 - k * .7;
+    },
+    onEnd: go => {
+      if (go) { tick(); return close(); }
+      const from = drag;
+      drag = null; scrim.style.opacity = ''; panel.style.transform = panel.style.clipPath = '';
+      move(panel, [from, FULL], 360).onfinish = e => e.target.cancel();
+    }
+  });
+  draw();
+  const s = start();
+  move(scrim, [{ opacity: 0 }, { opacity: 1 }], 300).onfinish = e => e.target.cancel();
+  if (s) {
+    source.style.visibility = 'hidden';
+    for (const n of [info, back, more]) move(n, [{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], 480, 'ease').onfinish = e => e.target.cancel();
+    move(panel, [small(s), FULL], 480).onfinish = e => { e.target.cancel(); source.style.visibility = ''; };
+  } else move(panel, [{ transform: `translateY(${innerHeight * .3}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 360).onfinish = e => e.target.cancel();
+  panel.focus({ preventScroll: true });
+  load();
+}
+function openTrailer(title, yt) {
+  openSheet(title, box => {
+    box.append(el('iframe', { class: 'video', title: 'Trailer', src: 'https://www.youtube-nocookie.com/embed/' + yt + '?playsinline=1&autoplay=1&rel=0', allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin' }),
+      el('a', { class: 'btn wide', href: 'https://www.youtube.com/watch?v=' + yt, target: '_blank', rel: 'noopener' }, 'Open in YouTube'));
+  });
+}
+
+/* ---------- search and add ---------- */
+function openSearch() {
+  const input = el('input', { type: 'search', placeholder: 'Any movie', 'aria-label': 'Search movies', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'search', maxlength: '200' });
+  const cancel = el('button', { class: 'text-btn', text: 'Done', style: 'color:#fff;font-size:17px' }), body = el('div', { class: 'scroll' });
+  const node = el('div', { class: 'layer find', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Search' }, el('div', { class: 'find-top' }, el('div', { class: 'find-box' }, icon('search'), input), cancel), body);
+  const close = () => { if (!layers.includes(l)) return; input.blur(); dropLayer(l); move(node, [{ opacity: 1 }, { opacity: 0 }], 200, 'ease').onfinish = () => node.remove(); };
+  const l = pushLayer(node, { close });
+  let turn = 0, timer;
+  const hit = f => {
+    const pic = picture(f.poster, f.name), plus = el('button', { class: 'quick' }, el('span', {}, icon('plus')));
+    const row = el('div', { class: 'hit', 'data-film': f.id }, el('button', { class: 'tile', onclick: () => { input.blur(); remember(f); openMovie({ film: f }, pic); } }, pic, el('span', {}, el('b', { text: f.name }), el('span', { class: 'sub', text: [f.year, f.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · ') }))), plus);
+    plus.onclick = () => { if (byFilm(f.id)) return openMovie({ film: f }, pic); remember(f); addFilm(f); };
+    markQuick(row);
+    return row;
+  };
+  const remember = f => { prefs.recent = [f, ...(prefs.recent || []).filter(r => r.id !== f.id)].slice(0, 6); keep(); };
+  const byHand = q => el('div', { class: 'hit' }, el('button', { class: 'tile', onclick: () => { input.blur(); close(); openEdit(null, q); } }, el('span', { class: 'pic', style: 'place-content:center;align-items:center' }, icon('plus')), el('span', {}, el('b', { text: 'Add “' + q + '” myself' }), el('span', { class: 'sub', text: 'With your own photo, for movies that aren’t found' }))));
+  async function idle() {
+    const mine = ++turn, recent = (prefs.recent || []).filter(f => f && f.id && f.name && Array.isArray(f.genres));
+    body.replaceChildren(...(recent.length ? [el('h3', { text: 'Recent' }), ...recent.map(hit)] : []));
+    const top = await catalog('top').catch(() => []);
+    if (mine === turn && top.length) body.append(el('h3', { text: 'Popular now' }), ...top.filter(f => !byFilm(f.id)).slice(0, 10).map(hit));
+  }
+  async function run() {
+    const q = input.value.trim(), mine = ++turn;
+    if (!q) return idle();
+    const own = movies.filter(m => norm(m.title).includes(norm(q)) && norm(q) && !m.extra?.imdb).slice(0, 3);
+    const ownRow = m => { const pic = picture(m.photo, m.title); return el('div', { class: 'hit' }, el('button', { class: 'tile', onclick: () => { input.blur(); openMovie({ id: m.id }, pic); } }, pic, el('span', {}, el('b', { text: m.title }), el('span', { class: 'sub', text: m.watchedAt ? 'Watched' : 'On My List' })))); };
+    try {
+      const found = await searchFilms(q);
+      if (mine !== turn) return;
+      body.replaceChildren(...own.map(ownRow), ...found.slice(0, 25).map(hit), byHand(q));
+    } catch {
+      if (mine === turn) body.replaceChildren(...own.map(ownRow), byHand(q), offline(run));
+    }
+    body.scrollTop = 0;
+  }
+  input.oninput = () => { clearTimeout(timer); turn++; timer = setTimeout(run, input.value.trim() ? 260 : 0); };
+  input.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(timer); run(); input.blur(); } };
+  body.addEventListener('touchmove', () => { if (document.activeElement === input) input.blur(); }, { passive: true });
+  cancel.onclick = close;
+  // Only fades, never slides: a box focused while it moves can leave the iPhone's bottom bar stuck.
+  move(node, [{ opacity: 0 }, { opacity: 1 }], 200, 'ease').onfinish = e => e.target.cancel();
+  input.focus({ preventScroll: true });
+  idle();
+}
+
+/* ---------- add by hand, edit, fix a wrong match ---------- */
+function openEdit(id, typed = '') {
+  const m = id ? byId(id) : null;
+  let photo = m?.photo || null, open = true, busy = false;
+  openSheet(m ? 'Edit movie' : 'Add movie', (box, close) => {
+    const title = el('input', { maxlength: '200', autocomplete: 'off', enterkeyhint: 'done' }), err = el('p', { class: 'err', role: 'alert' }), choices = el('div', { class: 'choices' }), file = el('input', { type: 'file', accept: 'image/*', hidden: true });
+    title.value = m?.title || typed;
+    const pic = el('span', { class: 'pic' }), find = el('button', { type: 'button', class: 'btn', text: 'Find photos' }), own = el('button', { type: 'button', class: 'btn', text: 'Choose my own' }), save = el('button', { class: 'btn white wide', text: 'Save' });
+    const pick = p => { photo = p; setPic(pic, photo || m?.info?.poster, title.value || 'Movie'); for (const b of choices.children) b.setAttribute('aria-pressed', b.firstChild.src === p); };
+    pick(photo);
+    find.onclick = async () => {
+      err.textContent = '';
+      if (!title.value.trim()) return err.textContent = 'Enter a movie title first.';
+      find.disabled = true; find.textContent = 'Searching…';
+      try {
+        const found = await findPhotos(title.value.trim());
+        if (!open) return;
+        choices.replaceChildren(...found.map((src, i) => el('button', { type: 'button', 'aria-label': 'Photo ' + (i + 1), onclick: () => pick(src) }, el('img', { alt: '', src }))));
+        if (found.length) pick(found[0]); else err.textContent = 'No photos found. Check the title or choose your own.';
+      } catch (e) { console.error(e); err.textContent = e.name === 'Error' ? e.message : 'Can’t reach the photo search. Check your connection.'; }
+      finally { find.disabled = false; find.textContent = 'Find photos'; }
+    };
+    own.onclick = () => file.click();
+    file.onchange = async () => { const f = file.files[0]; file.value = ''; if (!f) return; try { const p = await toJpeg(f); if (open) pick(p); } catch { err.textContent = 'That photo can’t be opened. Try a JPG or PNG.'; } };
+    const form = el('form', {}, el('label', { class: 'field' }, 'Movie title', title), el('div', { class: 'photo-row' }, pic, el('div', {}, find, ' ', own, file)), choices, err, save);
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const name = title.value.trim();
+      if (!name) return err.textContent = 'Enter a movie title.';
+      if (busy) return;
+      busy = true;
+      const key = m?.id || crypto.randomUUID();
+      const ok = await guard(() => m ? patch(key, x => ({ ...x, title: name, photo })) : put({ id: key, title: name, watchedAt: null, photo, added: Date.now(), extra: {} }));
+      busy = false;
+      if (!ok) return;
+      close();
+      if (!m) { toast('Added to My List'); fill(); }
+    };
+    box.append(form);
+  }, { onclose: () => { open = false; } });
+}
+function openSwap(id) {
+  openSheet('Which movie is it?', (box, close) => {
+    box.append(el('p', { class: 'soft', text: 'Looking…' }));
+    const m = byId(id);
+    searchFilms(m.title).then(found => box.replaceChildren(...(found.length ? found.slice(0, 15).map(f => el('div', { class: 'hit', style: 'padding-inline:0' }, el('button', { class: 'tile', onclick: async () => {
+      const ok = await guard(() => patch(id, x => ({ ...x, title: f.name, photo: null, poster: f.poster, info: null, extra: { ...x.extra, imdb: f.id } })));
+      if (ok) { close(); fill(); toast('Changed to ' + f.name, () => patch(id, x => ({ ...x, title: m.title, photo: m.photo, poster: m.poster, info: m.info, extra: m.extra }))); }
+    } }, picture(f.poster, f.name), el('span', {}, el('b', { text: f.name }), el('span', { class: 'sub', text: f.year })))))
+      : [el('p', { class: 'soft', text: 'Nothing found with that title. Edit the title and try again.' })])), () => box.replaceChildren(el('p', { class: 'soft', text: 'Can’t reach the movie library. Check your internet.' })));
+  }, { full: true });
+}
+
+/* ---------- pick one for tonight ---------- */
+function openPick() {
+  let mood = 'any', short = false, run = 0;
+  openSheet('What are we watching?', (box, close) => {
+    const moods = el('div', { class: 'chips', style: 'margin:0 -20px;padding-inline:20px' }), stage = el('div', { class: 'spin' }), won = el('div', { class: 'won', role: 'status' }), go = el('button', { class: 'btn white' }, 'See it'), spinAgain = el('button', { class: 'btn' }, icon('dice'), 'Spin again');
+    let winner = null, winPic = null;
+    const chips = () => moods.replaceChildren(...Object.entries(MOODS).map(([k, v]) => [k, v.label]).concat([['short', 'Under 2 hours']]).map(([k, text]) => el('button', { class: 'chip', text, 'aria-pressed': k === 'short' ? short : mood === k, onclick: e => { const x = moods.scrollLeft; if (k === 'short') short = !short; else mood = k; chips(); moods.scrollLeft = x; spin(); } })));
+    function spin() {
+      const mine = ++run, pool = fits(movies.filter(m => !m.watchedAt), mood, short), last = winner?.id;
+      winner = null; winPic = null;
+      go.disabled = true; spinAgain.disabled = pool.length < 2;
+      if (!pool.length) { stage.replaceChildren(el('p', { class: 'soft', text: 'Nothing on your list fits that.' })); won.replaceChildren(); return; }
+      const others = pool.filter(m => m.id !== last), pick = (others.length ? others : pool)[Math.floor(Math.random() * (others.length || pool.length))];
+      const order = Array.from({ length: 16 }, () => pool[Math.floor(Math.random() * pool.length)]);
+      order[13] = pick;
+      if (pool.length > 1) for (const i of [12, 14]) if (order[i] === pick) order[i] = pool.find(m => m !== pick);
+      const pics = order.map(m => picture(m.photo || m.info?.poster || m.poster, m.title)), row = el('div', { class: 'spin-row' }, ...pics);
+      stage.replaceChildren(row);
+      won.replaceChildren();
+      const step = pics[1].offsetLeft - pics[0].offsetLeft, at = i => `translateX(${((pics.length - 1) / 2 - i) * step}px)`;
+      const a = move(row, [{ transform: at(1) }, { transform: at(13) }], 2100, 'cubic-bezier(.12,.75,.16,1)');
+      a.onfinish = () => {
+        if (mine !== run) return;
+        tick();
+        winner = pick; winPic = pics[13];
+        move(winPic, [{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'scale(1.05)' }], 420);
+        won.replaceChildren(el('b', { text: pick.title }), el('span', { class: 'soft', text: [pick.info?.year, length(pick.info?.mins), pick.info?.genres[0]].filter(Boolean).join(' · ') }));
+        go.disabled = false;
+      };
+    }
+    go.onclick = () => { const id = winner.id; if (upNext?.id !== id) extra(id, { pin: Date.now() }).catch(console.error); close(); openMovie({ id }, winPic); };
+    spinAgain.onclick = spin;
+    chips();
+    box.append(moods, stage, won, el('div', { class: 'acts', style: 'margin-top:12px' }, go, spinAgain));
+    requestAnimationFrame(spin);
+  });
+}
+
+/* ---------- the year in numbers ---------- */
+function openStats(year) {
+  openSheet('Your movies', box => {
+    const years = [...new Set(movies.filter(m => m.watchedAt).map(m => new Date(m.watchedAt).getFullYear()))].sort((a, b) => b - a);
+    const draw = y => {
+      const s = stats(movies, y), most = Math.max(...s.months), num = (v, t) => el('div', {}, el('b', { text: v }), t);
+      const list = (title, rows) => rows.length ? [el('h3', { class: 'soft', style: 'font-size:15px;margin-bottom:6px', text: title }), el('div', { class: 'group' }, ...rows.map(([n, c]) => el('div', { class: 'line' }, el('span', { text: n }), el('span', { class: 'soft', text: c }))))] : [];
+      box.replaceChildren(...(years.length > 1 ? [el('div', { class: 'chips', style: 'margin:0 -20px;padding-inline:20px' }, ...years.map(v => el('button', { class: 'chip', text: v, 'aria-pressed': v === y, onclick: () => { tick(); draw(v); } })))] : []),
+        el('div', { class: 'nums' }, num(s.total, s.total === 1 ? 'movie' : 'movies'), num(s.hours, s.hours === 1 ? 'hour' : 'hours'), num(s.average ? s.average.toFixed(1) : '–', 'average stars')),
+        el('h3', { class: 'soft', style: 'font-size:15px', text: 'Movies each month' }),
+        el('div', { class: 'bars' }, ...s.months.map((n, i) => { const d = new Date(y, i, 1); return el('div', { role: 'img', 'aria-label': d.toLocaleDateString(undefined, { month: 'long' }) + ': ' + plural(n, 'movie') }, n || '', el('i', { style: 'height:' + (n ? Math.max(6, n / most * 80) : 0) + 'px' }), el('u', { text: d.toLocaleDateString(undefined, { month: 'narrow' }) })); })),
+        ...(s.best ? list('Your favourite', [[s.best.title, s.best.extra.rating + ' ★']]) : []), ...list('Most watched genres', s.genres), ...list('Directors', s.directors));
+    };
+    draw(year);
+  });
+}
+
+/* ---------- settings, sync and backup ---------- */
+function openSettings() {
+  openSheet('Settings', (box, close) => {
+    const row = (ic, label, run, side) => el('button', { class: 'line', onclick: run }, icon(ic), el('span', { text: label }), side || icon('next'));
+    const syncSide = el('span', { class: 'soft', text: '' }), file = el('input', { type: 'file', accept: 'application/json,.json', hidden: true });
+    get(SYNC).then(me => { syncSide.textContent = me ? 'On' : 'Off'; });
+    file.onchange = async () => {
+      const f = file.files[0]; file.value = '';
+      if (!f) return;
+      let list;
+      try { list = readBackup(await f.text()); } catch { return toast('That file isn’t a My movies backup.'); }
+      const have = new Set(movies.flatMap(m => [m.id, norm(m.title)])), add = list.filter(m => !have.has(m.id) && !have.has(norm(m.title)));
+      if (await guard(async () => { await store('readwrite', s => { let q; for (const m of add) q = s.put({ ...m, dirty: crypto.randomUUID() }); return q; }); await saved(); })) { close(); toast(add.length ? plural(add.length, 'movie') + ' brought back' : 'Everything in that backup is already here.'); fill(); }
+    };
+    box.append(el('div', { class: 'group' }, row('sync', 'Sync your devices', openSync, syncSide)),
+      el('div', { class: 'group' }, row('share', 'Save a backup', backup), row('back', 'Bring back a backup', () => file.click()), file),
+      el('p', { class: 'soft', style: 'font-size:13px;line-height:1.45', text: 'Your movies are stored on this device. Posters, ratings and details come from Cinemeta, using IMDb ratings. Only the title you search for is sent.' }));
+  });
+}
+async function backup() {
+  const name = 'my-movies-' + isoDay(Date.now()) + '.json';
+  const f = new File([JSON.stringify({ app: 'my-movies', made: Date.now(), movies: movies.map(({ id, title, watchedAt, photo, added, extra }) => ({ id, title, watchedAt, photo, added, extra })) })], name, { type: 'application/json' });
+  try {
+    if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer:coarse)').matches) return await navigator.share({ files: [f] });
+    const url = URL.createObjectURL(f);
+    el('a', { href: url, download: name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) { if (e.name !== 'AbortError') { console.error(e); toast('The backup didn’t save. Please try again.'); } }
+}
+function openSync() {
+  openSheet('Sync your devices', box => {
+    const err = el('p', { class: 'err', role: 'alert' });
+    const attempt = async (b, run) => { b.disabled = true; err.textContent = ''; try { await run(); await draw(); } catch (e) { console.error(e); err.textContent = e.known ? e.message : 'Can’t connect. Check your internet and try again.'; } finally { b.disabled = false; } };
+    async function draw() {
+      const me = await get(SYNC);
+      if (me) {
+        const code = me.code.match(/.{4}/g).join('-'), copy = el('button', { class: 'btn white', text: 'Copy code' }), stop = el('button', { class: 'btn danger', text: 'Stop here' }), state = el('p', { id: 'syncState', class: 'soft', role: 'status', text: syncText });
+        copy.onclick = async () => { try { await navigator.clipboard.writeText(code); state.textContent = 'Code copied.'; } catch { state.textContent = 'Can’t copy here. Select the code instead.'; } };
+        stop.onclick = () => attempt(stop, async () => { await store('readwrite', s => s.delete(SYNC)); sync(); });
+        box.replaceChildren(el('p', { text: 'On your other device, open My movies, then Settings, then Sync, and enter this code:' }), el('output', { class: 'code', text: code }), el('p', { class: 'soft', text: 'Keep it private. Anyone with this code can see and change your list.' }), state, err, el('div', { class: 'acts', style: 'margin-top:16px' }, copy, stop));
+        sync();
+      } else {
+        const start = el('button', { class: 'btn white wide', text: 'Start syncing' }), code = el('input', { autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: '40', placeholder: 'XXXX-XXXX-XXXX-XXXX' }), use = el('button', { class: 'btn wide', text: 'Use this code' });
+        start.onclick = () => attempt(start, async () => {
+          const c = [...crypto.getRandomValues(new Uint8Array(16))].map(b => '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[b & 31]).join('');
+          await syncApi('/create', { code: c });
+          await link(c);
+        });
+        const join = el('form', { style: 'margin-top:26px' }, el('label', { class: 'field' }, 'Already have a code?', code), use);
+        join.onsubmit = e => { e.preventDefault(); attempt(use, async () => {
+          const c = code.value.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+          if (c.length !== 16) throw Object.assign(Error('The code has 16 letters and numbers.'), { known: true });
+          await syncApi('/sync', { code: c, since: Number.MAX_SAFE_INTEGER, changes: [] });
+          await link(c);
+        }); };
+        box.replaceChildren(el('p', { class: 'soft', style: 'margin-bottom:16px', text: 'Keep the same list on your phone and laptop. Start on one device, then enter its code on the other.' }), start, join, err);
+      }
+    }
+    draw().catch(console.error);
+  });
+}
+
+/* ---------- buttons of the main screen ---------- */
+$('search').onclick = $('emptyAdd').onclick = openSearch;
+$('settings').onclick = openSettings;
+$('heroOpen').onclick = () => openMovie({ id: upNext.id }, $('heroOpen'));
+hold($('heroOpen'), () => movieMenu({ id: upNext.id }, $('heroOpen')));
+$('heroDone').onclick = () => setWatched(upNext.id, true);
+$('heroPick').onclick = () => { tick(); openPick(); };
+$('sort').onclick = () => openMenu($('sort'), Object.entries(SORTS).map(([k, label]) => ({ label, on: (prefs.sort || 'added') === k, icon: 'sort', run: () => { prefs.sort = k; keep(); render(); } })));
+
+/* ---------- keyboard: sheets sit on top of it ---------- */
+const vv = window.visualViewport, root = document.documentElement, typing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
+function fit() {
+  const covered = vv.scale > 1.01 ? 0 : Math.round(innerHeight - vv.height - vv.offsetTop);
+  if (covered < 80) { root.style.removeProperty('--kb'); root.style.removeProperty('--seen'); return; }
+  root.style.setProperty('--kb', covered + 'px');
+  root.style.setProperty('--seen', Math.round(vv.height) + 'px');
+  if (typing()) document.activeElement.scrollIntoView({ block: 'nearest' });
+}
+vv?.addEventListener('resize', fit);
+vv?.addEventListener('scroll', fit);
+document.addEventListener('focusout', () => setTimeout(() => { if (!typing()) scrollTo(0, 0); }, 60));
+// iPhone fault (WebKit bug 297779): after the keyboard closes, the bottom bar can stay where the keyboard was.
+if (vv && /iPhone/.test(navigator.userAgent) && root.classList.contains('installed')) {
+  const full = {};
+  let timer, stuck = 0;
+  const tall = () => full[innerWidth] = Math.max(full[innerWidth] || 0, innerHeight);
+  const set = px => { stuck = px; if (px) root.style.setProperty('--stuck', px + 'px'); else root.style.removeProperty('--stuck'); };
+  const check = second => {
+    if (typing() || vv.scale > 1.05 || layers.length) return;
+    const g = Math.round(tall() - ($('app').getBoundingClientRect().bottom - vv.offsetTop));
+    if (g < 40 || g > tall() * .7) return stuck && set(0);
+    if (second) return set(g);
+    const at = pages[tab].scrollTop;
+    $('app').style.display = 'none'; void $('app').offsetHeight; $('app').style.display = '';
+    pages[tab].scrollTop = at;
+    scrollTo(0, 1); scrollTo(0, 0);
+    timer = setTimeout(() => check(true), 250);
+  };
+  const soon = ms => { clearTimeout(timer); timer = setTimeout(check, ms); };
+  tall();
+  document.addEventListener('focusin', () => { if (typing()) { clearTimeout(timer); set(0); } });
+  document.addEventListener('focusout', () => soon(500));
+  vv.addEventListener('resize', () => soon(350));
+}
+for (const n of ['gesturestart', 'contextmenu']) document.addEventListener(n, e => { if (!/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) e.preventDefault(); });
+
+/* ---------- start, keep fresh, and update by itself ---------- */
+let reg = null, newVersion = 0, lastTouch = 0;
+const wake = () => { if (document.hidden) return renew(); refresh().then(fill).catch(console.error); sync(); reg?.update().catch(() => {}); };
+document.addEventListener('visibilitychange', wake);
+window.addEventListener('online', wake);
+setInterval(() => { if (!document.hidden) sync(); }, 30000);
+for (const n of ['touchstart', 'touchmove', 'pointerdown', 'scroll']) document.addEventListener(n, () => { lastTouch = Date.now(); }, { passive: true, capture: true });
+// A new version loads as soon as nothing is going on: nothing open, no Undo waiting, no finger on the page.
+function renew() {
+  if (!newVersion || layers.length || $('toast').classList.contains('show') || typing() || filling || (!document.hidden && Date.now() - lastTouch < 1500)) return;
+  clearInterval(newVersion); newVersion = 0;
+  try { sessionStorage.setItem('my-movies.tab', tab); } catch { /* opens on My List */ }
+  location.reload();
+}
+if (navigator.serviceWorker) {
+  let had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(r => { reg = r; }).catch(console.error);
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !newVersion) { newVersion = setInterval(renew, 500); renew(); } had = true; });
+}
+refresh().then(() => {
+  ready = true;
+  $('search').disabled = false;
+  render();
+  try { const t = sessionStorage.getItem('my-movies.tab'); sessionStorage.removeItem('my-movies.tab'); if (pages[t] && t !== tab) show(t); } catch { /* stay on My List */ }
+  sync();
+  fill();
+}).catch(e => { console.error(e); ready = true; render(); $('emptyHead').textContent = 'This browser can’t save movies'; $('emptyText').textContent = 'Private browsing may be on.'; });

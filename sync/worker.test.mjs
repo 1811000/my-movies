@@ -55,3 +55,12 @@ test('the number of lists is capped', async () => {
   for (const code of codes) got.push((await post('/create', { code })).status);
   assert.deepEqual(got, [...Array(10).fill(200), 507]);
 });
+
+test('stars and notes travel, unknown extras do not, older apps send none', async () => {
+  const post = client();
+  await post('/create', { code: A });
+  await post('/sync', { code: A, since: 0, changes: [{ id: 'm1', movie: film('Heat', { extra: { imdb: 'tt0113277', rating: 4.5, note: 'Wow', junk: 1 } }) }, { id: 'm2', movie: film('Up') }] });
+  const { changes } = await post('/sync', { code: A, since: 0, changes: [] });
+  assert.deepEqual(changes[0].movie.extra, { imdb: 'tt0113277', rating: 4.5, note: 'Wow' });
+  assert.equal('extra' in changes[1].movie, false);
+});

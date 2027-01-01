@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra } from '../logic.js';
+
+const film = (name, more) => ({ id: 'tt1', name, year: '2000', genres: [], rating: 7, mins: 100, director: [], ...more });
+test('titles and lengths', () => {
+  assert.equal(norm('Amélie & the Café!'), 'amelie and the cafe');
+  assert.equal(norm('الفيل الأزرق'), norm('الفيل  الأزرق'));
+  assert.deepEqual(['148 min', '2h 28min', '', null, '90'].map(minutes), [148, 148, 0, 0, 90]);
+  assert.deepEqual([148, 120, 45, 0].map(length), ['2h 28m', '2h', '45m', '']);
+});
+test('only a sure match is used', () => {
+  const found = [film('Dune', { id: 'tt2', year: '2021' }), film('Dune', { id: 'tt3', year: '1984' }), film('Dune Drifter')];
+  assert.equal(match('dune', found).id, 'tt2');
+  assert.equal(match('Dune (1984)', found).id, 'tt3');
+  assert.equal(match('Dun', found), null);
+  assert.equal(match('2012', [film('2012', { id: 'tt9' })]).id, 'tt9');
+});
+test('data from the web is checked', () => {
+  assert.equal(trim({ id: 'x', name: 'a' }), null);
+  const f = trim({ id: 'tt5', name: 'A', poster: 'javascript:alert(1)', background: 'https://a/"x', trailerStreams: [{ ytId: '"><script>' }], runtime: '90 min', genres: 'Drama, War', imdbRating: 'N/A' });
+  assert.deepEqual([f.poster, f.back, f.trailer, f.mins, f.genres, f.rating], [null, null, null, 90, ['Drama', 'War'], 0]);
+});
+test('sorting and filters', () => {
+  const list = [{ title: 'B', added: 1, info: film('B', { mins: 90, genres: ['Comedy'] }) }, { title: 'A', added: 2, info: film('A', { mins: 180, rating: 9 }) }, { title: 'C', added: 3 }];
+  const names = o => arrange(list, o).map(m => m.title).join('');
+  assert.deepEqual([names({}), names({ sort: 'az' }), names({ sort: 'short' }), names({ sort: 'best' }), names({ short: true }), names({ genre: 'Comedy' })], ['CAB', 'ABC', 'BAC', 'ABC', 'B', 'B']);
+  list[0].extra = { pin: 99 };
+  assert.equal(names({}), 'BCA');
+  assert.equal(fits(list, 'funny').length, 1);
+});
+test('the year in numbers', () => {
+  const at = (y, m) => new Date(y, m, 5).getTime();
+  const s = stats([{ title: 'A', watchedAt: at(2026, 0), extra: { rating: 4 }, info: film('A', { genres: ['Drama'] }) }, { title: 'B', watchedAt: at(2026, 11), extra: { rating: 5 } }, { title: 'C', watchedAt: at(2025, 1) }, { title: 'D', watchedAt: null }], 2026);
+  assert.deepEqual([s.total, s.hours, s.average, s.months[0], s.months[11], s.best.title], [2, 2, 4.5, 1, 1, 'B']);
+});
+test('suggestions follow taste and skip what is already here', () => {
+  const mine = [{ title: 'X', extra: { imdb: 'tt10', rating: 5 }, info: film('X', { genres: ['Horror'] }) }, { title: 'Y', extra: { rating: 1 }, info: film('Y', { genres: ['Romance'] }) }];
+  const got = suggest(mine, [film('R', { id: 'tt11', genres: ['Romance'] }), film('X', { id: 'tt10' }), film('H', { id: 'tt12', genres: ['Horror'] }), film('H', { id: 'tt12', genres: ['Horror'] })]);
+  assert.deepEqual(got.map(f => f.name), ['H', 'R']);
+  assert.deepEqual(suggest([], [film('H')]), []);
+});
+test('backups come back clean, other files are refused', () => {
+  const list = readBackup(JSON.stringify({ app: 'my-movies', movies: [{ id: 'a', title: 'A', added: 5, photo: 'https://x', extra: { rating: 9, note: 'n' } }, { id: '_sync', title: 'x', added: 1 }, { title: 'no id' }] }));
+  assert.deepEqual(list, [{ id: 'a', title: 'A', added: 5, watchedAt: null, photo: null, extra: { note: 'n' } }]);
+  assert.throws(() => readBackup('{}'));
+  assert.deepEqual(cleanExtra(null), {});
+});

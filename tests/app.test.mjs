@@ -1,0 +1,174 @@
+// The app in a phone-size browser with a stand-in for the movie library. Run: node --test tests/   (needs Playwright)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { service } from '../sync/local.mjs';
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
+
+const root = path.join(import.meta.dirname, '..'), types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
+let browser, server, url;
+test.before(async () => {
+  server = http.createServer((q, r) => { const f = path.join(root, q.url.split('?')[0].replace(/\/$/, '/index.html')); fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': types[path.extname(f)] || 'text/plain' }); r.end(d); }); });
+  await new Promise(go => server.listen(0, go)); url = `http://localhost:${server.address().port}/`;
+  browser = await chromium.launch();
+});
+test.after(async () => { await browser.close(); server.close(); });
+
+const G = ['Comedy', 'Drama', 'Thriller', 'Horror', 'Romance'];
+const LIB = ['Heat', 'Inception', 'Amélie', 'Dune', 'Up', 'Parasite', 'Alien', 'Arrival', 'Her', 'Jaws', 'Coco', 'Rocky', 'Whiplash', 'Memento'].map((name, i) => {
+  const id = 'tt' + (1000001 + i);
+  return { id, name, releaseInfo: String(1990 + i), poster: `https://images.metahub.space/poster/small/${id}/img`, background: `https://images.metahub.space/background/medium/${id}/img`, description: 'A story about ' + name + '. '.repeat(3), runtime: 90 + i * 7 + ' min', genres: [G[i % 5], G[(i + 2) % 5]], imdbRating: '8.1', cast: ['One Actor', 'Two Actor'], director: ['Dir ' + i % 3], trailerStreams: [{ ytId: 'abcdefghi' + i }] };
+});
+const svg = id => `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="hsl(${id % 14 * 26} 55% 35%)"/><circle cx="130" cy="120" r="70" fill="hsl(${id % 14 * 26 + 50} 70% 60%)"/></svg>`;
+async function open({ saved = [], online = true, ctx, sync } = {}) {
+  ctx ??= await browser.newContext({ ...devices['iPhone 15'], serviceWorkers: 'block', reducedMotion: 'reduce' });
+  const page = await ctx.newPage(); page.errors = []; page.setDefaultTimeout(5000); page.online = online; page.asked = [];
+  page.on('pageerror', e => page.errors.push(e.message));
+  await ctx.route(/^https:/, async r => {
+    const u = new URL(r.request().url()), headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    if (!page.online) return r.abort();
+    if (u.hostname === 'images.metahub.space') return r.fulfill({ contentType: 'image/svg+xml', headers, body: svg(+u.pathname.match(/tt(\d+)/)[1]) });
+    if (u.hostname === 'v3-cinemeta.strem.io') {
+      const p = decodeURIComponent(u.pathname); page.asked.push(p);
+      const one = p.match(/meta\/movie\/(tt\d+)/), q = p.match(/search=(.*)\.json/), g = p.match(/genre=([A-Z][\w-]+)(?:&skip=(\d+))?/);
+      const list = q ? LIB.filter(f => f.name.toLowerCase().includes(q[1].toLowerCase())).map(({ id, name, releaseInfo, poster }) => ({ id, name, releaseInfo, poster })) : g ? (g[2] ? [] : LIB.filter(f => f.genres.includes(g[1]))) : LIB;
+      return r.fulfill({ headers, json: one ? { meta: LIB.find(f => f.id === one[1]) } : { metas: list } });
+    }
+    if (u.hostname.startsWith('my-movies-sync') && sync) {
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ headers });
+      const a = await sync(new Request('http://x' + u.pathname, { method: 'POST', body: r.request().postData() }));
+      return r.fulfill({ status: a.status, headers, contentType: 'application/json', body: await a.text() });
+    }
+    return r.abort();
+  });
+  if (saved.length) {
+    await page.goto(url + 'icon-192.png');
+    await page.evaluate(list => new Promise(ok => { const q = indexedDB.open('my-movies', 1); q.onupgradeneeded = () => q.result.createObjectStore('movies', { keyPath: 'id' }); q.onsuccess = () => { const t = q.result.transaction('movies', 'readwrite'); for (const m of list) t.objectStore('movies').put(m); t.oncomplete = () => { q.result.close(); ok(); }; }; }), saved);
+  }
+  await page.goto(url);
+  await page.waitForSelector('#search:enabled');
+  page.db = () => page.evaluate(() => new Promise(ok => { const q = indexedDB.open('my-movies', 1); q.onsuccess = () => { const g = q.result.transaction('movies').objectStore('movies').getAll(); g.onsuccess = () => { q.result.close(); ok(g.result); }; }; }));
+  page.done = async () => { assert.deepEqual(page.errors, []); await ctx.close(); };
+  return page;
+}
+// A movie exactly as the earlier version of the app saved it.
+const PHOTO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const old = (title, n, more) => ({ id: 'old-' + n, title, added: 1000 + n, watchedAt: null, photo: null, dirty: null, ...more });
+const finger = (p, sel, from, to, steps = 8) => p.evaluate(async ([sel, a, b, steps]) => {
+  const n = document.querySelector(sel), r = n.getBoundingClientRect();
+  const fire = (type, x, y) => { const t = new Touch({ identifier: 1, target: n, clientX: r.left + x, clientY: r.top + y }); n.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [t], changedTouches: [t] })); };
+  fire('touchstart', ...a); for (let i = 1; i <= steps; i++) { await new Promise(requestAnimationFrame); fire('touchmove', a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps); } fire('touchend', ...b);
+}, [sel, from, to, steps]);
+const until = async (fn, what) => { for (let i = 0; i < 60; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 50)); } assert.fail('never happened: ' + what); };
+
+test('movies saved by the earlier version stay, and get their details', async () => {
+  const p = await open({ saved: [old('Heat', 1, { photo: PHOTO }), old('My cousin’s film', 2, { photo: PHOTO }), old('Up', 3, { watchedAt: Date.UTC(2026, 11, 20) })] });
+  assert.equal(await p.innerText('#heroTitle'), 'My cousin’s film');
+  await until(async () => (await p.db()).filter(m => m.info).length === 2, 'details');
+  const db = await p.db(), heat = db.find(m => m.title === 'Heat');
+  assert.equal(db.length, 3); assert.equal(heat.photo, PHOTO); assert.equal(heat.added, 1001); assert.equal(heat.extra.imdb, 'tt1000001');
+  assert.equal(db.find(m => m.id === 'old-2').photo, PHOTO);
+  assert.match(await p.innerText('#todo'), /1990 · 1h 30m/);
+  await p.click('[data-tab=seen]'); assert.match(await p.innerText('#seen'), /December 2026/);
+  await p.done();
+});
+test('search, one tap to add, Undo', async () => {
+  const p = await open();
+  assert.match(await p.innerText('#empty'), /What do you want to watch/);
+  await p.click('#search'); await p.keyboard.type('incep');
+  await p.click('.hit[data-film=tt1000002] .quick');
+  await p.waitForSelector('.hit[data-film=tt1000002] .quick[aria-label="On your list"]');
+  await until(async () => (await p.db())[0]?.info?.mins === 97, 'length');
+  await p.click('.find-top .text-btn'); assert.equal(await p.innerText('#heroTitle'), 'Inception');
+  await p.click('#undo'); await p.waitForSelector('#empty:visible');
+  await p.done();
+});
+test('a movie nobody knows can be added by hand', async () => {
+  const p = await open();
+  await p.click('#search'); await p.keyboard.type('فيلم ماما');
+  await p.click('.hit .tile:has-text("myself")');
+  assert.equal(await p.inputValue('.sheet input'), 'فيلم ماما');
+  await p.click('.sheet .btn.wide'); await p.waitForSelector('#hero:visible');
+  assert.equal(await p.innerText('#heroTitle'), 'فيلم ماما');
+  await p.done();
+});
+test('movie page: watched, stars, note, date', async () => {
+  const p = await open({ saved: [old('Heat', 1)] });
+  await p.click('#heroOpen'); await p.waitForSelector('.about');
+  await p.click('.acts .btn.white'); await p.waitForSelector('.rate');
+  await p.locator('.rate').scrollIntoViewIfNeeded(); const b = await p.locator('.rate .stars').boundingBox();
+  await p.mouse.click(b.x + b.width * .69, b.y + b.height / 2);
+  await p.fill('.note-in', 'So good'); await p.fill('.line input', '2026-12-25');
+  await p.click('.top-x.l');
+  await until(async () => { const m = (await p.db())[0]; return m.extra.rating === 3.5 && m.extra.note === 'So good' && new Date(m.watchedAt).getDate() === 25; }, 'saved rating, note, date');
+  await p.waitForSelector('.detail', { state: 'detached' });
+  await p.click('#undo').catch(() => {});
+  await p.done();
+});
+test('pull down closes the movie page, a small pull does not, neither does scrolling', async () => {
+  const p = await open({ saved: [old('Heat', 1)] });
+  await p.click('#heroOpen'); await p.waitForSelector('.about');
+  await finger(p, '.detail', [150, 200], [150, 240], 40); await p.waitForTimeout(80); assert.equal(await p.locator('.detail').count(), 1);
+  await finger(p, '.detail', [150, 400], [150, 100]); await p.waitForTimeout(80); assert.equal(await p.locator('.detail').count(), 1);
+  await finger(p, '.detail', [150, 200], [150, 420]); await p.waitForTimeout(120); assert.equal(await p.locator('.detail').count(), 0);
+  await p.click('#heroOpen'); await finger(p, '.detail', [6, 300], [200, 310]); await p.waitForTimeout(120); assert.equal(await p.locator('.detail').count(), 0);
+  await p.click('#settings'); await finger(p, '.sheet', [150, 60], [150, 260]); await p.waitForTimeout(120); assert.equal(await p.locator('.sheet').count(), 0);
+  assert.equal(await p.evaluate(() => document.getElementById('app').inert), false);
+  await p.done();
+});
+test('press and hold opens the menu, a swipe does not', async () => {
+  const p = await open({ saved: [old('Heat', 1), old('Up', 2), old('Jaws', 3)] });
+  await finger(p, '#todo .tile', [40, 60], [40, 10], 3); await p.waitForTimeout(500); assert.equal(await p.locator('.menu').count(), 0);
+  await p.evaluate(() => { const n = document.querySelector('#todo .tile'), t = new Touch({ identifier: 1, target: n, clientX: 60, clientY: 500 }); n.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [t], changedTouches: [t] })); });
+  await p.waitForSelector('.menu'); await p.click('.menu button:has-text("Watch next")');
+  await until(async () => await p.innerText('#heroTitle') === 'Up', 'pinned on top');
+  await p.done();
+});
+test('pick for me lands on a movie from the list; a mood narrows it', async () => {
+  const p = await open({ saved: [old('Heat', 1), old('Inception', 2), old('Dune', 3)] });
+  await until(async () => (await p.db()).every(m => m.info), 'details');
+  await p.click('#heroPick'); await p.click('.chip:has-text("Scare me")'); await p.waitForSelector('.won b');
+  assert.ok(['Inception', 'Dune'].includes(await p.innerText('.won b')), 'a horror film'); const name = await p.innerText('.won b');
+  await p.click('.sheet .acts .white'); await p.waitForSelector('.detail'); assert.equal(await p.innerText('.detail .name'), name);
+  await p.done();
+});
+test('discover, genres, similar films, numbers, sorting', async () => {
+  const p = await open({ saved: [old('Heat', 1, { watchedAt: Date.UTC(2026, 11, 20), extra: { rating: 4 } }), old('Up', 2), old('Her', 3), old('Alien', 4)] });
+  await until(async () => (await p.db()).every(m => m.info), 'details');
+  await p.click('#sort'); await p.click('.menu button:has-text("A to Z")'); assert.match(await p.innerText('#todo'), /^Her[\s\S]*Up/);
+  await p.click('[data-tab=discover]'); await p.waitForSelector('.shelf h2:has-text("Because of what you like")');
+  await p.click('#genres .chip:has-text("Horror")'); await p.waitForSelector('#genreGrid .card'); assert.ok(await p.locator('#genreGrid .card').count() >= 4);
+  await p.click('#genreGrid .tile >> nth=0'); await p.waitForSelector('.detail .shelf .card'); await p.keyboard.press('Escape');
+  await p.click('[data-tab=seen]'); await p.click('#statsCard'); assert.match(await p.innerText('.nums'), /1\s*movie\s*2\s*hours\s*4\.0/i);
+  await p.done();
+});
+test('without internet the list opens and movies can still be added', async () => {
+  const p = await open({ saved: [old('Heat', 1)], online: false });
+  assert.equal(await p.innerText('#heroTitle'), 'Heat');
+  await p.click('[data-tab=discover]'); await p.waitForSelector('.note'); await p.click('#search'); await p.keyboard.type('Jaws'); await p.click('.hit .tile:has-text("myself")'); await p.click('.sheet .btn.wide');
+  await until(async () => (await p.db()).length === 2, 'added offline');
+  await p.done();
+});
+test('two devices share stars and removals; an older server loses nothing here', async () => {
+  const sync = service(), a = await open({ saved: [old('Heat', 1, { extra: { rating: 4, imdb: 'tt1000001' } })], sync }), b = await open({ sync });
+  await a.click('#settings'); await a.click('.line:has-text("Sync")'); await a.click('.btn:has-text("Start syncing")');
+  const code = await a.innerText('.code');
+  await b.click('#settings'); await b.click('.line:has-text("Sync")'); await b.fill('.sheet form input', code.toLowerCase()); await b.click('.btn:has-text("Use this code")');
+  await until(async () => (await b.db()).find(m => m.title === 'Heat')?.extra.rating === 4, 'stars on the second device');
+  await b.keyboard.press('Escape'); await b.keyboard.press('Escape');
+  await b.click('#heroDone');
+  await a.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await until(async () => { await a.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); return (await a.db()).find(m => m.title === 'Heat')?.watchedAt; }, 'watched on the first device');
+  await a.done(); await b.done();
+});
+test('backup goes out and comes back', async () => {
+  const p = await open({ saved: [old('Heat', 1, { extra: { note: 'hi' } })] });
+  const file = await p.evaluate(() => JSON.stringify({ app: 'my-movies', movies: [{ id: 'x1', title: 'Jaws', added: 5, watchedAt: 9, photo: null, extra: { rating: 5 } }, { id: 'old-1', title: 'Heat', added: 1 }] }));
+  await p.click('#settings'); await p.setInputFiles('.sheet input[type=file]', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(file) });
+  await until(async () => (await p.db()).some(m => m.title === 'Jaws' && m.extra.rating === 5), 'brought back');
+  const heat = (await p.db()).filter(m => m.title === 'Heat'); assert.equal(heat.length, 1); assert.equal(heat[0].extra.note, 'hi');
+  await p.done();
+});
