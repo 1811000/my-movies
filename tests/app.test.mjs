@@ -242,6 +242,17 @@ test('films in theaters have their own row on My List', async () => {
   const list = await p.innerText('#todo'); assert.match(list + await p.innerText('#heroTitle'), /Gone/); assert.doesNotMatch(list, /New One|Newest/);
   await p.click('#cinema .tile'); await p.waitForSelector('.detail'); await p.done();
 });
+test('In theaters shows on My List with nothing saved, and lists kept by an older version are fetched again', async () => {
+  const was = SOON.released; SOON.released = new Date(Date.now() - 5 * 864e5).toISOString();
+  try {
+    const ctx = await browser.newContext({ ...devices['iPhone 15'], serviceWorkers: 'block', reducedMotion: 'reduce' }), first = await ctx.newPage(); await first.goto(url + 'popcorn-192.png');
+    await first.evaluate(async () => { const c = await caches.open('my-movies-data'); for (const p of ['top', 'year/genre=' + new Date().getFullYear(), 'year/genre=' + (new Date().getFullYear() - 1)]) await c.put('https://v3-cinemeta.strem.io/catalog/movie/' + p + '.json', new Response(JSON.stringify({ at: Date.now(), data: [{ id: 'tt2000001', name: 'Shrek 5', year: '2026', genres: [], cast: [], director: [], rating: 0, poster: null }] }))); });
+    const p = await open({ ctx, saved: [old('Heat', 1)] });
+    await p.waitForSelector('#theaterIdeas:visible .card'); assert.match(await p.innerText('#cinemaBox'), /In theaters[\s\S]*Shrek 5\s+Since /);
+    await p.click('#theaterIdeas .quick'); await p.waitForSelector('#cinema:visible .tile'); assert.equal(await p.locator('#theaterIdeas:visible').count(), 0);
+    await p.done();
+  } finally { SOON.released = was; }
+});
 test('Discover has the films in theaters, for movies only', async () => {
   const was = SOON.released; SOON.released = new Date(Date.now() - 5 * 864e5).toISOString();
   try {

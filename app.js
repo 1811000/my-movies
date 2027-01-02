@@ -147,7 +147,9 @@ const DATA = 'my-movies-data';
 async function web(path, hours, shape) {
   const url = INFO_API + path, box = await caches.open(DATA).catch(() => null);
   const old = await box?.match(url).then(r => r?.json()).catch(() => null);
-  if (old && Date.now() - old.at < hours * 36e5) return old.data;
+  // Details kept by an older version have no release day in them: those are fetched again.
+  const lacking = old && [].concat(old.data).some(f => f?.out === undefined);
+  if (old && !lacking && Date.now() - old.at < hours * 36e5) return old.data;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw Error('status ' + res.status);
@@ -329,6 +331,20 @@ const bigger = u => u?.replace('/poster/small/', '/poster/large/');
 
 // "In 12 days", or the year when the day isn't known.
 const until = f => { const n = wait(f); return n === Infinity ? (f.year >= new Date().getFullYear() ? 'Coming in ' + f.year : 'Not out yet') : n === 1 ? 'Tomorrow' : 'In ' + n + ' days'; };
+// Popular films that are in theaters now, the best known first.
+const inTheaters = lists => [...new Map(lists.flat().filter(f => showing(f)).map(f => [f.id, f])).values()].slice(0, 20);
+const theaterCard = f => { const c = filmCard(f); c.querySelector('.sub').textContent = since(f); return c; };
+// My List always shows the row: with nothing saved that is in theaters, popular ones to add stand in it.
+let popular = null;
+async function theaterIdeas() {
+  if (!navigator.onLine || (popular && Date.now() - popular.at < 36e5)) return;
+  popular = { at: Date.now(), list: popular?.list || [] };
+  const y = new Date().getFullYear(), got = await Promise.allSettled([catalog('top'), catalog('year', 'genre=' + y), catalog('year', 'genre=' + (y - 1))]);
+  const list = inTheaters(got.map(r => r.value || []));
+  if (!list.length) { popular.at = 0; return; }
+  if (list.map(f => f.id).join() !== popular.list.map(f => f.id).join()) { popular.list = list; $('theaterIdeas').replaceChildren(...list.map(theaterCard)); }
+  render();
+}
 const since = f => 'Since ' + new Date(f.out + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const dayOf = iso => day(new Date(iso + 'T12:00'));
 // Waited for, and out for less than two weeks.
@@ -434,7 +450,10 @@ function render() {
   }
 
   const cinema = unseen.filter(m => showing(m.info)).sort((a, b) => b.info.out.localeCompare(a.info.out) || a.added - b.added);
-  $('cinemaBox').hidden = !cinema.length;
+  const ideas = !cinema.length && popular?.list.length > 0;
+  $('cinemaBox').hidden = !cinema.length && !ideas;
+  $('cinema').hidden = !cinema.length; $('theaterIdeas').hidden = !ideas;
+  if (!cinema.length && ready) theaterIdeas().catch(e => console.error(e));
   // A card added in front must not leave the row scrolled past it.
   const start = $('cinema').scrollLeft < 1;
   keyed($('cinema'), cinema, m => m.id, movieCard, fillMovieCard);
@@ -622,11 +641,11 @@ function library({ at, genres, more, list, has, own, card, wide, names, kind }) 
       if (at) soon.querySelector('.reel').scrollLeft = at;
     }).catch(e => console.error(e));
     // The best known first: the library's popular list, then the year's.
-    const cinema = kind === 'movie' ? [...new Map([...top, ...fresh, ...before].filter(f => showing(f)).map(f => [f.id, f])).values()].slice(0, 20) : [];
+    const cinema = kind === 'movie' ? inTheaters([top, fresh, before]) : [];
     const head = [...top.slice(0, 20).filter(f => f.back && !has(f.id)), ...top].slice(0, 6);
     rows.replaceChildren(...[
       shelf('', [...new Set(head)].map(f => wide(f)), true),
-      cinema.length && shelf('In theaters', cinema.map(f => { const c = card(f); c.querySelector('.sub').textContent = since(f); return c; })),
+      cinema.length && shelf('In theaters', cinema.map(theaterCard)),
       soon,
       liked.length > 3 && shelf('Because of what you like', cards(liked)),
       top.length && shelf('Popular now', cards(top.slice(0, 20))),
