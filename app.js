@@ -1,4 +1,4 @@
-import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, wait, daysTo, trimShow, progress, key, readShows, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra, part, stem, planned, ownSeries, inOrder } from './logic.js';
+import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, wait, showing, daysTo, trimShow, progress, key, readShows, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra, part, stem, planned, ownSeries, inOrder } from './logic.js';
 
 const PHOTO_API = 'https://dailyjoy-push.asser1811.workers.dev/photo';
 const SYNC_API = 'https://my-movies-sync.asser1811.workers.dev';
@@ -181,7 +181,7 @@ async function fill() {
       if (!info && !m.photo) await addPhotoLater(m.id, m.title);
     }
     // Release days move, so films that aren't out are looked up again every three days. Older saved details have no day yet.
-    for (const m of movies.filter(x => x.info && !x.watchedAt && (x.info.out === undefined ? x.info.year >= new Date().getFullYear() : wait(x.info)) && !(Date.now() - x.checked < 3 * 864e5))) {
+    for (const m of movies.filter(x => x.info && !x.watchedAt && (x.info.out === undefined ? x.info.year >= new Date().getFullYear() - 1 : wait(x.info)) && !(Date.now() - x.checked < 3 * 864e5))) {
       const info = await lookup(m.extra.imdb, m.info.out === undefined ? 0 : 24);
       await patch(m.id, now => now.extra?.imdb === info.id ? { ...now, info, checked: Date.now() } : null, true);
     }
@@ -377,7 +377,7 @@ function fillMovieCard(li, m) {
   cap.textContent = m.title;
   li.querySelector('.mini')?.remove();
   const again = views(m).length;
-  sub.textContent = m.watchedAt ? [again > 1 && 'Watched ' + times(again), !m.extra?.rating && again < 2 && dated(m.watchedAt) && day(m.watchedAt)].filter(Boolean).join('') : wait(m.info) ? until(m.info) : fresh(m) ? 'Out now' : [m.info?.year, length(m.info?.mins)].filter(Boolean).join(' · ');
+  sub.textContent = m.watchedAt ? [again > 1 && 'Watched ' + times(again), !m.extra?.rating && again < 2 && dated(m.watchedAt) && day(m.watchedAt)].filter(Boolean).join('') : wait(m.info) ? until(m.info) : showing(m.info) ? 'Since ' + new Date(m.info.out + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : fresh(m) ? 'Out now' : [m.info?.year, length(m.info?.mins)].filter(Boolean).join(' · ');
   sub.hidden = !sub.textContent;
   if (m.watchedAt && m.extra?.rating) li.firstChild.append(el('span', { class: 'stars mini', role: 'img', 'aria-label': m.extra.rating + ' stars', style: '--v:' + m.extra.rating }));
 }
@@ -424,10 +424,16 @@ function render() {
     $('emptyText').textContent = seen.length ? 'Find something new, or look through Discover.' : 'Save every movie someone mentions, then let the app pick one for tonight.';
   }
 
+  const cinema = unseen.filter(m => showing(m.info)).sort((a, b) => b.info.out.localeCompare(a.info.out) || a.added - b.added);
+  $('cinemaBox').hidden = !cinema.length;
+  // A card added in front must not leave the row scrolled past it.
+  const start = $('cinema').scrollLeft < 1;
+  keyed($('cinema'), cinema, m => m.id, movieCard, fillMovieCard);
+  if (start) $('cinema').scrollLeft = 0;
   $('soonBox').hidden = !soon.length;
   keyed($('soon'), soon, m => m.id, movieCard, fillMovieCard);
 
-  const rest = todo.slice(1), genres = count(rest.flatMap(m => m.info?.genres || [])).slice(0, 8).map(g => g[0]);
+  const rest = todo.slice(1).filter(m => !showing(m.info)), genres = count(rest.flatMap(m => m.info?.genres || [])).slice(0, 8).map(g => g[0]);
   if (filter.genre && !genres.includes(filter.genre)) filter.genre = null;
   $('listBox').hidden = !rest.length;
   const chips = [['All', !filter.genre && !filter.short, () => { filter.genre = null; filter.short = false; }], ['Under 2h', filter.short, () => { filter.short = !filter.short; }],

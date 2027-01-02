@@ -207,6 +207,13 @@ test('coming soon waits in its own row with a countdown', async () => {
   await p.click('#soon .tile'); await p.waitForSelector('.days'); assert.match(await p.innerText('.detail'), /Jun 30, 2099/);
   await p.done();
 });
+test('films in theaters have their own row on My List', async () => {
+  const ago = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), film = (title, n, out) => old(title, n, { added: Date.now(), extra: { imdb: 'tt900000' + n }, info: { id: 'tt900000' + n, name: title, year: out.slice(0, 4), out, genres: ['Drama'], cast: [], director: [], mins: 100, rating: 7, poster: null }, checked: Date.now() });
+  const p = await open({ saved: [old('Heat', 1, { added: Date.now() + 9e5 }), film('New One', 2, ago(10)), film('Newest', 3, ago(2)), film('Gone', 4, ago(60)), { ...film('Seen', 5, ago(5)), watchedAt: Date.now() }] });
+  await p.waitForSelector('#cinemaBox:visible'); assert.deepEqual(await p.$$eval('#cinema .cap', n => n.map(x => x.textContent)), ['Newest', 'New One']); assert.match(await p.innerText('#cinemaBox'), /In theaters[\s\S]*Since /);
+  const list = await p.innerText('#todo'); assert.match(list + await p.innerText('#heroTitle'), /Gone/); assert.doesNotMatch(list, /New One|Newest/);
+  await p.click('#cinema .tile'); await p.waitForSelector('.detail'); await p.done();
+});
 test('an awaited film that is out is told once, on opening', async () => {
   const film = (id, title, out, n) => old(title, n, { added: Date.UTC(2026, 0, 1), extra: { imdb: id }, info: { id, name: title, year: out.slice(0, 4), out, genres: [], cast: [], director: [], mins: 100, rating: 0, poster: null }, checked: Date.now() });
   const was = SOON.released; SOON.released = '2026-12-30T00:00:00.000Z';
