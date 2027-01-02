@@ -142,7 +142,7 @@ test('discover, genres, similar films, numbers, sorting', async () => {
   await p.click('[data-tab=discover]'); await p.waitForSelector('.shelf h2:has-text("Because of what you like")');
   await p.click('#genres .chip:has-text("Horror")'); await p.waitForSelector('#genreGrid .card'); assert.ok(await p.locator('#genreGrid .card').count() >= 4);
   await p.click('#genreGrid .tile >> nth=0'); await p.waitForSelector('.detail .shelf .card'); await p.keyboard.press('Escape');
-  await p.click('[data-tab=seen]'); await p.click('#statsCard'); assert.match(await p.innerText('.nums'), /1\s*movie\s*2\s*hours\s*4\.0/i);
+  await p.click('[data-tab=seen]'); await p.click('#statsCard'); assert.match(await p.innerText('.nums'), /1\s*movie\s*2\s*hours\s*4\.0/i); assert.equal(await p.locator('.bars').count(), 0); await p.click('.sheet .chip:has-text("2026")'); assert.match(await p.innerText('.nums'), /1\s*movie/); assert.equal(await p.locator('.bars').count(), 1);
   await p.done();
 });
 test('without internet the list opens and movies can still be added', async () => {
@@ -194,7 +194,7 @@ test('Watched asks when; without a day it is still watched, and the day can be a
   await until(async () => await at('Her') === 1, 'watched without a day');
   await p.click('#undo'); await until(async () => await at('Her') === null, 'undone');
   await p.click('#heroDone'); await p.click('.sheet .btn:has-text("Skip the date")'); await until(async () => await at('Her') === 1, 'skipped');
-  await p.click('[data-tab=seen]'); assert.match(await p.innerText('#seen'), /No date\s*1 movie\s*Her/); assert.equal(await p.locator('#statsCard').isVisible(), false); await p.click('[data-tab=list]');
+  await p.click('[data-tab=seen]'); assert.match(await p.innerText('#seen'), /No date\s*1 movie\s*Her/); assert.match(await p.innerText('#statsCard'), /1 movie, \d+ hours/); await p.click('[data-tab=list]');
   await p.click('#heroDone'); await p.click('.sheet .line:has-text("Yesterday")');
   await until(async () => await seen('Up') === new Date(Date.now() - 864e5).toDateString(), 'yesterday');
   await p.click('#heroDone'); await p.fill('.sheet input[type=date]', '2026-06-15'); assert.equal(await at('Heat'), null); await p.click('.sheet .btn:has-text("Save")');

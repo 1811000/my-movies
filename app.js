@@ -393,12 +393,11 @@ function render() {
     n.querySelector('.month span').textContent = plural(x.list.length, 'movie');
     keyed(n.lastChild, x.list, m => m.id, movieCard, fillMovieCard);
   });
-  const withDay = seen.length && dated(seen[0].watchedAt);
-  $('statsCard').hidden = !withDay;
-  if (withDay) {
-    const year = new Date(seen[0].watchedAt).getFullYear(), s = stats(seen, year);
-    $('statsCard').replaceChildren(el('span', {}, el('b', { text: 'Your ' + year + ' in movies' }), plural(s.total, 'movie') + (s.hours ? ', ' + plural(s.hours, 'hour') : '') + (s.average ? ', ' + s.average.toFixed(1) + '★ average' : '')), icon('next'));
-    $('statsCard').onclick = () => openStats(year);
+  $('statsCard').hidden = !seen.length;
+  if (seen.length) {
+    const s = stats(seen);
+    $('statsCard').replaceChildren(el('span', {}, el('b', { text: 'Your watch time' }), plural(s.total, 'movie') + (s.hours ? ', ' + plural(s.hours, 'hour') : '') + (s.average ? ', ' + s.average.toFixed(1) + '★ average' : '')), icon('next'));
+    $('statsCard').onclick = () => openStats();
   }
   for (const n of document.querySelectorAll('[data-film]')) markQuick(n);
   for (const l of layers) l.update?.();
@@ -956,19 +955,19 @@ function openPick() {
 }
 
 /* ---------- the year in numbers ---------- */
-function openStats(year) {
+function openStats() {
   openSheet('Your movies', box => {
     const years = [...new Set(movies.filter(m => dated(m.watchedAt)).map(m => new Date(m.watchedAt).getFullYear()))].sort((a, b) => b - a);
     const draw = y => {
       const s = stats(movies, y), most = Math.max(...s.months), num = (v, t) => el('div', {}, el('b', { text: v }), t);
       const list = (title, rows) => rows.length ? [el('h3', { class: 'soft', style: 'font-size:15px;margin-bottom:6px', text: title }), el('div', { class: 'group' }, ...rows.map(([n, c]) => el('div', { class: 'line' }, el('span', { text: n }), el('span', { class: 'soft', text: c }))))] : [];
-      box.replaceChildren(...(years.length > 1 ? [el('div', { class: 'chips', style: 'margin:0 -20px;padding-inline:20px' }, ...years.map(v => el('button', { class: 'chip', text: v, 'aria-pressed': v === y, onclick: () => { tick(); draw(v); } })))] : []),
+      box.replaceChildren(...(years.length ? [el('div', { class: 'chips', style: 'margin:0 -20px;padding-inline:20px' }, ...[0, ...years].map(v => el('button', { class: 'chip', text: v || 'All time', 'aria-pressed': v === y, onclick: () => { tick(); draw(v); } })))] : []),
         el('div', { class: 'nums' }, num(s.total, s.total === 1 ? 'movie' : 'movies'), num(s.hours, s.hours === 1 ? 'hour' : 'hours'), num(s.average ? s.average.toFixed(1) : '–', 'average stars')),
-        el('h3', { class: 'soft', style: 'font-size:15px', text: 'Movies each month' }),
-        el('div', { class: 'bars' }, ...s.months.map((n, i) => { const d = new Date(y, i, 1); return el('div', { role: 'img', 'aria-label': d.toLocaleDateString(undefined, { month: 'long' }) + ': ' + plural(n, 'movie') }, n || '', el('i', { style: 'height:' + (n ? Math.max(6, n / most * 80) : 0) + 'px' }), el('u', { text: d.toLocaleDateString(undefined, { month: 'narrow' }) })); })),
+        ...(y ? [el('h3', { class: 'soft', style: 'font-size:15px', text: 'Movies each month' }),
+        el('div', { class: 'bars' }, ...s.months.map((n, i) => { const d = new Date(y, i, 1); return el('div', { role: 'img', 'aria-label': d.toLocaleDateString(undefined, { month: 'long' }) + ': ' + plural(n, 'movie') }, n || '', el('i', { style: 'height:' + (n ? Math.max(6, n / most * 80) : 0) + 'px' }), el('u', { text: d.toLocaleDateString(undefined, { month: 'narrow' }) })); }))] : []),
         ...(s.best ? list('Your favourite', [[s.best.title, s.best.extra.rating + ' ★']]) : []), ...list('Most watched genres', s.genres), ...list('Directors', s.directors));
     };
-    draw(year);
+    draw(0);
   });
 }
 
