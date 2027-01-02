@@ -23,10 +23,16 @@ function icon(name) {
   s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + name); s.append(u);
   return s;
 }
-const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+// Making a date formatter is slow on a phone, so each kind is made once.
+const formats = new Map();
+const format = (date, how) => { const k = JSON.stringify(how); if (!formats.has(k)) formats.set(k, new Intl.DateTimeFormat(undefined, how)); return formats.get(k).format(date); };
+const day = t => format(new Date(t), { day: 'numeric', month: 'short', year: 'numeric' });
 const isoDay = t => { const d = new Date(t); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); };
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 const move = (n, frames, ms = 420, easing = SPRING) => n.animate(frames, { duration: calm.matches ? 1 : ms, easing, fill: 'both' });
+// Work that can wait does: until a page or window has stopped moving, or for the next free frame.
+const pause = ms => new Promise(ok => setTimeout(ok, calm.matches ? 0 : ms));
+const nextFrame = () => new Promise(ok => { const t = setTimeout(ok, 120); requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); ok(); })); });
 // A light tap under the finger where the iPhone allows it: flipping a hidden system switch.
 const tick = (() => {
   const label = el('label', { style: 'position:fixed;left:-99px;top:0;opacity:0', 'aria-hidden': 'true' }, el('input', { type: 'checkbox', switch: true, tabindex: '-1' }));
@@ -345,7 +351,7 @@ async function theaterIdeas() {
   if (list.map(f => f.id).join() !== popular.list.map(f => f.id).join()) { popular.list = list; $('theaterIdeas').replaceChildren(...list.map(theaterCard)); }
   render();
 }
-const since = f => 'Since ' + new Date(f.out + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const since = f => 'Since ' + format(new Date(f.out + 'T12:00'), { day: 'numeric', month: 'short' });
 const dayOf = iso => day(new Date(iso + 'T12:00'));
 // Waited for, and out for less than two weeks.
 const fresh = m => m.info?.out && m.added < Date.parse(m.info.out) && daysTo(m.info.out) > -14;
@@ -396,6 +402,10 @@ const movieCard = m => {
   return el('li', { class: 'card' }, tile);
 };
 function fillMovieCard(li, m) {
+  // Every save looks at every card: one that shows the same as before is left alone.
+  const f = m.info, src = m.photo || f?.poster || m.poster, now = [m.title, m.watchedAt, m.extra?.rating, m.extra?.seen, f?.out, f?.year, f?.mins, f?.rating, m.added, isoDay(Date.now())].join('|');
+  if (li.shows === now && li.src === src) return;
+  li.shows = now; li.src = src;
   const [pic, cap, sub] = li.firstChild.children;
   setPic(pic, m.photo || m.info?.poster || m.poster, m.title);
   cap.textContent = m.title;
@@ -477,7 +487,7 @@ function render() {
   const months = [];
   for (const m of seen) {
     const d = new Date(m.watchedAt), none = !dated(m.watchedAt), k = none ? 'none' : d.getFullYear() + '-' + d.getMonth();
-    if (months.at(-1)?.k !== k) months.push({ k, name: none ? 'No date' : d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), list: [] });
+    if (months.at(-1)?.k !== k) months.push({ k, name: none ? 'No date' : format(d, { month: 'long', year: 'numeric' }), list: [] });
     months.at(-1).list.push(m);
   }
   keyed($('seen'), months, x => x.k, x => el('section', {}, el('div', { class: 'month' }, el('h2', { text: x.name }), el('span')), el('ul', { class: 'grid' })), (n, x) => {
@@ -590,7 +600,7 @@ async function coming(kind, show) {
   show(next);
 }
 // An episode comes out at one moment everywhere, so its day and hour are shown on this phone's clock.
-const moment = t => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const moment = t => format(new Date(t), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 function soonText(f) {
   const out = f.at ? isoDay(f.at) : f.out, n = out && daysTo(out), when = !out ? f.year : n <= 0 ? 'Today' : n === 1 ? 'Tomorrow' : n < 60 ? 'In ' + n + ' days' : f.at ? '' : 'In ' + Math.round(n / 30.4) + ' months';
   return [[f.what, when].filter(Boolean).join(' · '), f.at ? moment(f.at) : out && day(new Date(out + 'T12:00').getTime()) + (f.egypt ? ', Egypt' : '')].filter(Boolean);
@@ -656,7 +666,7 @@ const addButton = list => { const left = list.filter(f => !byFilm(f.id)); return
 function openPerson(name, filmId) {
   tick();
   openSheet(name, (box, close, l) => {
-    let data = null, shape = null;
+    let data = null, shape = null, whole = calm.matches;
     const face = el('span', { class: 'face', 'aria-hidden': 'true', text: name.split(/\s+/).map(w => w[0]).slice(0, 2).join('') });
     const load = () => {
       box.replaceChildren(el('div', { class: 'who' }, face, el('span', {}, el('b', { text: 'Finding the movies…' }))), el('div', { class: 'grid flat' }, ...Array.from({ length: 6 }, () => el('div', { class: 'card' }, el('span', { class: 'pic' })))));
@@ -673,9 +683,20 @@ function openPerson(name, filmId) {
       shape = now;
       if (!data.list.length) return box.replaceChildren(el('p', { class: 'soft', text: 'No other movies found for ' + name + '.' }));
       const out = data.list.filter(f => !f.later || haveSeen(f)), seen = out.filter(haveSeen), left = out.filter(f => !haveSeen(f)), later = data.list.filter(f => f.later && !haveSeen(f)).sort((a, b) => (a.out || '9').localeCompare(b.out || '9'));
-      const grid = (head, list, note) => list.length ? [el('h3', { class: 'part', text: head }), el('ul', { class: 'grid flat' }, ...list.map(f => { const c = filmCard(f); if (note) c.querySelector('.sub').textContent = f.out ? day(new Date(f.out + 'T12:00').getTime()) : 'Not out yet'; return c; }))] : [];
+      // The first screenful comes with the window, the rest a few at a time. Later changes are drawn whole, so the place in the list stays.
+      const waiting = [];
+      const grid = (head, list, note) => {
+        if (!list.length) return [];
+        const ul = el('ul', { class: 'grid flat' }), make = f => { const c = filmCard(f); if (note) c.querySelector('.sub').textContent = f.out ? day(new Date(f.out + 'T12:00').getTime()) : 'Not out yet'; return c; };
+        const n = whole ? list.length : waiting.length ? 0 : 9;
+        ul.append(...list.slice(0, n).map(make));
+        for (const f of list.slice(n)) waiting.push(() => ul.append(make(f)));
+        return [el('h3', { class: 'part', text: head }), ul];
+      };
       box.replaceChildren(el('div', { class: 'who' }, face, el('span', {}, el('b', { text: 'You watched ' + seen.length + ' of ' + out.length }), bar(seen.length, out.length))),
         ...[addButton(out)].filter(Boolean), ...grid('Watched', seen), ...grid('Not watched yet', left), ...grid('Not out yet', later, true));
+      whole = true;
+      if (waiting.length) (async () => { await pause(450); while (waiting.length && shape === now && box.isConnected) { waiting.splice(0, 6).forEach(add => add()); await nextFrame(); } })();
     };
     load();
     return draw;
@@ -758,24 +779,35 @@ function library({ at, genres, more, list, has, own, card, wide, names, kind }) 
     const now = [isoDay(Date.now()), ...[top, recent, best, liked].map(l => l.map(f => f.id).join())].join('|');
     if (now === shown && rows.querySelector('.coming')) return;
     shown = now;
+    await pause(320);
     const soon = el('div', { class: 'coming' });
     coming(kind, all => {
       const at = soon.querySelector('.reel')?.scrollLeft || 0;
-      soon.replaceChildren(...all.length ? [shelf('Coming soon', all.slice(0, 80).map(f => { const c = card({ genres: [], rating: 0, ...f }); c.querySelector('.sub').replaceWith(...soonText(f).map(text => el('span', { class: 'sub', text }))); return c; }))] : []);
-      if (at) soon.querySelector('.reel').scrollLeft = at;
+      const soonCard = f => { const c = card({ genres: [], rating: 0, ...f }); c.querySelector('.sub').replaceWith(...soonText(f).map(text => el('span', { class: 'sub', text }))); return c; };
+      // The first ones now, the others a few at a time.
+      const list = all.slice(0, 80), row = list.length && shelf('Coming soon', list.splice(0, at || calm.matches ? 80 : 8).map(soonCard)), reel = row && row.querySelector('.reel');
+      soon.replaceChildren(...row ? [row] : []);
+      if (at) reel.scrollLeft = at;
+      (async () => { await pause(500); while (list.length && soon.contains(reel)) { reel.append(...list.splice(0, 6).map(soonCard)); await nextFrame(); } })();
     }).catch(e => console.error(e));
     // The best known first: the library's popular list, then the year's.
     const cinema = kind === 'movie' ? inTheaters([top, fresh, before]) : [];
     const head = [...top.slice(0, 20).filter(f => f.back && !has(f.id)), ...top].slice(0, 6);
-    rows.replaceChildren(...[
-      shelf('', [...new Set(head)].map(f => wide(f)), true),
-      cinema.length && shelf('In theaters', cinema.map(theaterCard)),
-      soon,
-      liked.length > 3 && shelf('Because of what you like', cards(liked)),
-      top.length && shelf('Popular now', cards(top.slice(0, 20))),
-      recent.length && shelf(names.fresh, cards(recent)),
-      best.length && shelf('Loved by everyone', cards(best.slice(0, 20)))
-    ].filter(Boolean));
+    const parts = [
+      () => shelf('', [...new Set(head)].map(f => wide(f)), true),
+      cinema.length && (() => shelf('In theaters', cinema.map(theaterCard))),
+      () => soon,
+      liked.length > 3 && (() => shelf('Because of what you like', cards(liked))),
+      top.length && (() => shelf('Popular now', cards(top.slice(0, 20)))),
+      recent.length && (() => shelf(names.fresh, cards(recent))),
+      best.length && (() => shelf('Loved by everyone', cards(best.slice(0, 20))))
+    ].filter(Boolean);
+    // One row a frame, so the page keeps moving while it fills.
+    const all = [];
+    for (const make of parts) { all.push(make()); if (!calm.matches) await nextFrame(); }
+    if (shown !== now) return;
+    rows.replaceChildren(all[0]);
+    for (const row of all.slice(1)) { if (!calm.matches) await nextFrame(); if (shown !== now) return; rows.append(row); }
   }
   async function browse(genre) {
     tick();
@@ -800,7 +832,9 @@ function library({ at, genres, more, list, has, own, card, wide, names, kind }) 
       if (browsing !== genre) return;
       if (first) grid.replaceChildren();
       const have = new Set([...grid.children].map(id)), add = got.filter(f => !have.has(f.id));
-      grid.append(...add.map(f => card(f)));
+      const cards = [...add];
+      grid.append(...cards.splice(0, calm.matches ? 99 : 12).map(f => card(f)));
+      while (cards.length) { await nextFrame(); if (browsing !== genre) return; grid.append(...cards.splice(0, 8).map(f => card(f))); }
       page = add.length ? page + 1 : -1;
     } catch { if (browsing === genre && first) grid.replaceChildren(el('li', { style: 'grid-column:1/-1' }, offline(() => browse(genre)))); }
     finally { if (browsing === genre) loading = false; }
@@ -1162,7 +1196,7 @@ function openMovie(x, source) {
   poster.append(pic);
   scroll.append(poster, info);
   const l = pushLayer(node, { close, update: draw });
-  let details = first.f, gone = false, shape = '', shelfDone = false;
+  let details = first.f, gone = false, shape = '', shelfDone = false, still = null;
 
   // Parts are only rebuilt when something in them changed, so typing a note or sliding stars is never interrupted.
   const head = el('div'), acts = el('div'), count = el('div'), mine = el('div'), text = el('div'), story = el('div'), like = el('div');
@@ -1260,6 +1294,7 @@ function openMovie(x, source) {
       if (v.imdb && !(details?.about && details?.mins)) { details = { ...details, ...await lookup(v.imdb) }; if (!byFilm(v.imdb) || !view(x).m?.info) x.film ? x.film = details : null; draw(); }
       if (!details || shelfDone) return;
       shelfDone = true;
+      await still;
       const g = details.genres, film = details;
       let parts = [], alike = [];
       // Drawn as soon as either answer is here, and once more with the other.
@@ -1331,6 +1366,7 @@ function openMovie(x, source) {
     move(panel, [small(s), FULL], 480).onfinish = e => { e.target.cancel(); source.style.visibility = ''; };
   } else move(panel, [{ transform: `translateY(${innerHeight * .3}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 360).onfinish = e => e.target.cancel();
   panel.focus({ preventScroll: true });
+  still = pause(500);
   load();
 }
 function openTrailer(title, yt) {
@@ -1495,11 +1531,12 @@ function openPick() {
         go.disabled = false;
       };
     }
-    go.onclick = () => { const id = winner.id; if (upNext?.id !== id) extra(id, { pin: Date.now() }).catch(console.error); close(); openMovie({ id }, winPic); };
+    go.disabled = spinAgain.disabled = true;   // until the first spin has landed
+    go.onclick = () => { if (!winner) return; const id = winner.id; if (upNext?.id !== id) extra(id, { pin: Date.now() }).catch(console.error); close(); openMovie({ id }, winPic); };
     spinAgain.onclick = spin;
     chips();
     box.append(moods, stage, won, el('div', { class: 'acts', style: 'margin-top:12px' }, go, spinAgain));
-    requestAnimationFrame(spin);
+    pause(430).then(() => box.isConnected && spin());
   });
 }
 
@@ -1521,8 +1558,8 @@ function openStats() {
         s.total ? el('button', { class: 'btn white wide', style: 'margin-bottom:16px', onclick: () => { openYear(y); } }, icon(REVIEW ? 'play' : 'share'), (REVIEW ? 'Your ' : 'My ') + (y || 'life') + ' in movies') : '',
         ...(y ? [el('h3', { class: 'soft', style: 'font-size:15px', text: 'Movies each month' }),
         el('div', { class: 'bars' }, ...s.months.map((n, i) => {
-          const d = new Date(y, i, 1), name = d.toLocaleDateString(undefined, { month: 'long' });
-          return el('button', { disabled: n ? null : '', 'aria-label': name + ': ' + plural(n, 'movie'), onclick: behind(name + ' ' + y, m => views(m).some(t => dated(t) && new Date(t).getFullYear() === y && new Date(t).getMonth() === i), newest, watchDay) }, n || '', el('i', { style: 'height:' + (n ? Math.max(6, n / most * 80) : 0) + 'px' }), el('u', { text: d.toLocaleDateString(undefined, { month: 'narrow' }) }));
+          const d = new Date(y, i, 1), name = format(d, { month: 'long' });
+          return el('button', { disabled: n ? null : '', 'aria-label': name + ': ' + plural(n, 'movie'), onclick: behind(name + ' ' + y, m => views(m).some(t => dated(t) && new Date(t).getFullYear() === y && new Date(t).getMonth() === i), newest, watchDay) }, n || '', el('i', { style: 'height:' + (n ? Math.max(6, n / most * 80) : 0) + 'px' }), el('u', { text: format(d, { month: 'narrow' }) }));
         }))] : []),
         ...(s.best ? list('Your favourite', [[s.best.title, stars(s.best), () => openMovie({ id: s.best.id })]]) : []),
         ...list('Most watched genres', s.genres.map(([n, c]) => [n, c, behind(title(n), m => m.info?.genres?.includes(n), newest, watchDay)])),
@@ -1604,10 +1641,10 @@ function openDiary() {
       const months = diary(movies), now = JSON.stringify(months.map(x => [x.year, x.month, x.days.map(d => d.map(m => [m.id, m.title, (m.photo || m.info?.poster || m.poster || '').slice(-60)]))]));
       if (now === shape) return;
       shape = now;
-      const names = Array.from({ length: 7 }, (_, i) => new Date(2023, 0, 1 + (WEEK + i) % 7).toLocaleDateString(undefined, { weekday: 'narrow' })), loose = movies.filter(m => m.watchedAt && !views(m).some(dated)).length;
-      box.replaceChildren(...months.map(x => {
+      const names = Array.from({ length: 7 }, (_, i) => format(new Date(2023, 0, 1 + (WEEK + i) % 7), { weekday: 'narrow' })), loose = movies.filter(m => m.watchedAt && !views(m).some(dated)).length;
+      const month = x => {
         const at = d => new Date(x.year, x.month, d, 12), skip = (new Date(x.year, x.month, 1).getDay() - WEEK + 7) % 7;
-        return el('section', { class: 'dy' }, el('div', { class: 'dy-head' }, el('h3', { text: at(1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) }), el('span', { class: 'soft', text: plural(x.total, 'movie') + (x.mins ? ', ' + length(x.mins) : '') })),
+        return el('section', { class: 'dy' }, el('div', { class: 'dy-head' }, el('h3', { text: format(at(1), { month: 'long', year: 'numeric' }) }), el('span', { class: 'soft', text: plural(x.total, 'movie') + (x.mins ? ', ' + length(x.mins) : '') })),
           el('div', { class: 'dy-week', 'aria-hidden': 'true' }, ...names.map(n => el('span', { text: n }))),
           el('div', { class: 'dy-days' }, ...Array.from({ length: skip }, () => el('i')), ...x.days.map((list, i) => {
             const t = at(i + 1).getTime(), title = day(t);
@@ -1615,7 +1652,11 @@ function openDiary() {
             const pic = picture(list[0].photo || list[0].info?.poster || list[0].poster, list[0].title);
             return el('button', { class: 'dy-day on', 'aria-label': title + ': ' + list.map(m => m.title).join(', '), onclick: () => list.length === 1 ? openMovie({ id: list[0].id }, pic) : openBehind(title, () => movies.filter(m => views(m).some(v => dated(v) && isoDay(v) === isoDay(t))), m => m.extra?.rating ? stars(m) : '') }, pic, el('b', { text: i + 1 }), list.length > 1 ? el('em', { text: '+' + (list.length - 1) }) : '');
           })));
-      }), ...(months.length ? [] : [el('p', { class: 'soft', text: 'Movies show up here on the day you watched them. Open a watched movie to add its date.' })]), ...(loose && months.length ? [el('p', { class: 'soft', style: 'font-size:14px', text: plural(loose, 'movie') + ' without a date ' + (loose === 1 ? 'isn’t' : 'aren’t') + ' here. Open one to add its day.' })] : []));
+      };
+      // The latest months come in with the window; the older ones once it has stopped moving.
+      const end = el('div'), mine = now, rest = months.slice(3), more = () => { if (shape !== mine || !box.isConnected || !rest.length) return; end.before(...rest.splice(0, 2).map(month)); setTimeout(more, 30); };
+      box.replaceChildren(...months.slice(0, 3).map(month), end, ...(months.length ? [] : [el('p', { class: 'soft', text: 'Movies show up here on the day you watched them. Open a watched movie to add its date.' })]), ...(loose && months.length ? [el('p', { class: 'soft', style: 'font-size:14px', text: plural(loose, 'movie') + ' without a date ' + (loose === 1 ? 'isn’t' : 'aren’t') + ' here. Open one to add its day.' })] : []));
+      setTimeout(more, 550);
     };
     draw();
     return draw;
@@ -1690,7 +1731,7 @@ function drawCard(y, s) {
   write(String(s.total), 1030, 120, 800, ink, 400, 302); write(s.total === 1 ? 'movie' : 'movies', 1095, 42, 600, faint, 400, 302);
   write(s.average ? s.average.toFixed(1) + ' ★' : '–', 1030, 120, 800, v('star'), 400, 777); write('average stars', 1095, 42, 600, faint, 400, 777);
   let at = 1170;
-  const most = Math.max(...s.months), rows = [['Favourite movie', s.best?.title], ['Top genre', s.genres[0]?.[0]], y ? ['Busiest month', most ? new Date(y, s.months.indexOf(most), 1).toLocaleDateString(undefined, { month: 'long' }) : ''] : ['Top director', s.directors[0]?.[0]]].filter(r => r[1]);
+  const most = Math.max(...s.months), rows = [['Favourite movie', s.best?.title], ['Top genre', s.genres[0]?.[0]], y ? ['Busiest month', most ? format(new Date(y, s.months.indexOf(most), 1), { month: 'long' }) : ''] : ['Top director', s.directors[0]?.[0]]].filter(r => r[1]);
   for (const [a, b] of rows) { panel(80, at, 920, 170); write(a, at + 62, 38, 600, faint); write(b, at + 132, 62, 800); at += 200; }
   write('Popcorn', 1850, 46, 700, faint);
   return c;
@@ -1730,7 +1771,7 @@ function openStory(y) {
     start: p => { const posters = p.all.filter(m => m.photo || m.info?.poster || m.poster), wall = (posters.length ? posters : p.all).slice(0, 16), tiles = Array.from({ length: 16 }, (_, i) => poster(wall[i % wall.length])); return [el('div', { class: 'rw-wall', 'aria-hidden': 'true' }, ...tiles), el('div', { class: 'rw-low' }, line('rw-huge', name), line('rw-big hi', 'in movies'))]; },
     time: p => { const n = p.hours || p.total, num = el('p', { class: 'rw-num', text: n }); if (!calm.matches && n > 1) { const t0 = performance.now(), up = t => { const k = Math.min(1, Math.max(0, (t - t0) / 1400)); num.textContent = Math.round(n * (1 - (1 - k) ** 3)); if (k < 1 && num.isConnected) requestAnimationFrame(up); }; num.textContent = 0; requestAnimationFrame(up); } return [line('rw-small', p.hours ? 'You watched' : 'You saw'), num, line('rw-big hi', p.hours ? (p.hours === 1 ? 'hour' : 'hours') + ' of movies' : p.total === 1 ? 'movie' : 'movies'), p.hours ? line('rw-small', plural(p.total, 'movie') + (p.hours >= 36 ? '. That’s ' + (p.hours / 24).toFixed(1).replace('.0', '') + ' full days.' : '')) : '']; },
     genre: p => { const top = p.genres[0][1]; return [line('rw-small', 'Your favourite genre'), line('rw-huge', p.genres[0][0]), el('div', { class: 'rw-rows' }, ...p.genres.map(([g, n]) => el('div', {}, el('span', { text: g }), el('b', { text: n }), el('i', { style: 'width:' + n / top * 100 + '%' }))))]; },
-    months: p => { const m = (i, how) => new Date(y, i, 1).toLocaleDateString(undefined, { month: how }); return [line('rw-small', 'Your busiest month'), line('rw-huge', m(p.best, 'long')), line('rw-big hi', plural(p.most, 'movie')), el('div', { class: 'rw-months', 'aria-hidden': 'true' }, ...p.months.map((n, i) => el('span', { class: i === p.best ? 'on' : null }, el('i', { style: 'height:' + Math.max(3, n / p.most * 100) + '%' }), m(i, 'narrow'))))]; },
+    months: p => { const m = (i, how) => format(new Date(y, i, 1), { month: how }); return [line('rw-small', 'Your busiest month'), line('rw-huge', m(p.best, 'long')), line('rw-big hi', plural(p.most, 'movie')), el('div', { class: 'rw-months', 'aria-hidden': 'true' }, ...p.months.map((n, i) => el('span', { class: i === p.best ? 'on' : null }, el('i', { style: 'height:' + Math.max(3, n / p.most * 100) + '%' }), m(i, 'narrow'))))]; },
     person: p => [line('rw-small', p.role === 'actor' ? 'You kept running into' : 'Your most watched director'), line('rw-huge', p.name), line('rw-big hi', (p.role === 'actor' ? 'in ' : '') + plural(p.films.length, 'movie')), el('div', { class: 'rw-trio' }, ...p.films.slice(0, 3).map(poster))],
     longest: p => [line('rw-small', 'Your longest movie'), el('div', { class: 'rw-one' }, poster(p.film)), line('rw-big', p.film.title), line('rw-big hi', length(p.film.info.mins))],
     again: p => [line('rw-small', 'You couldn’t let go of'), el('div', { class: 'rw-one' }, poster(p.film)), line('rw-big', p.film.title), line('rw-big hi', 'Watched ' + times(p.times) + ' ' + when)],
@@ -1924,7 +1965,7 @@ for (const n of ['gesturestart', 'contextmenu']) document.addEventListener(n, e 
 
 /* ---------- start, keep fresh, and update by itself ---------- */
 let reg = null, newVersion = 0, lastTouch = 0;
-const wake = () => { if (document.hidden) return renew(); refresh().then(fill).then(tellReleased).catch(console.error); sync(); reg?.update().catch(() => {}); };
+const wake = () => { if (document.hidden) return renew(); formats.clear(); refresh().then(fill).then(tellReleased).catch(console.error); sync(); reg?.update().catch(() => {}); };
 document.addEventListener('visibilitychange', wake);
 window.addEventListener('online', wake);
 setInterval(() => { if (!document.hidden) sync(); }, 30000);

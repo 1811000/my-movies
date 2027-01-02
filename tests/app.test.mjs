@@ -97,7 +97,7 @@ test('movies saved by the earlier version stay, and get their details', async ()
   assert.equal(db.length, 3); assert.equal(heat.photo, PHOTO); assert.equal(heat.added, 1001); assert.equal(heat.extra.imdb, 'tt1000001');
   assert.equal(db.find(m => m.id === 'old-2').photo, PHOTO);
   assert.match(await p.innerText('#todo'), /1990 · 1h 30m/);
-  await p.click('[data-tab=seen]'); assert.match(await p.innerText('#seen'), /December 2026/);
+  await p.click('[data-tab=seen]'); assert.match(await p.textContent('#seen'), /December 2026/);
   await p.done();
 });
 test('search, one tap to add, Undo', async () => {
@@ -192,7 +192,7 @@ test('a second viewing counts twice and the first day stays', async () => {
   await p.click('.acts .btn:has-text("Watch later")'); await until(async () => { const m = (await p.db())[0]; return m.watchedAt === null && m.extra.seen.length === 2; }, 'on My List, days kept');
   await p.click('.detail .top-x.l'); await p.waitForSelector('.detail', { state: 'detached' });
   assert.match(await p.innerText('#statsCard'), /2 movies, 3 hours/);
-  await p.click('#undo'); await until(async () => (await p.db())[0].watchedAt, 'undone'); assert.match(await p.innerText('#seen'), /Watched twice/);
+  await p.click('#undo'); await until(async () => (await p.db())[0].watchedAt, 'undone'); assert.match(await p.textContent('#seen'), /Watched twice/);
   await p.done();
 });
 test('a yearly goal and the card to share', async () => {
@@ -222,7 +222,7 @@ test('the year in review turns with a tap, says what is true, and closes', async
 });
 test('the diary shows posters on their days', async () => {
   const at = d => new Date(2026, 10, d, 12).getTime(), p = await open({ saved: [old('Heat', 1, { watchedAt: at(3), extra: { rating: 5 } }), old('Up', 2, { watchedAt: at(9) }), old('Her', 3, { watchedAt: at(9) }), old('Dune', 4, { watchedAt: 1 })] });
-  await p.click('[data-tab=seen]'); await p.click('#diaryBtn'); await p.waitForSelector('.dy'); assert.match(await p.innerText('.dy'), /November 2026\s+3 movies/); assert.equal(await p.locator('.dy-day').count(), 30); assert.equal(await p.locator('.dy-day.on').count(), 2); assert.match(await p.innerText('.sheet'), /1 movie without a date/);
+  await p.click('[data-tab=seen]'); await p.click('#diaryBtn'); await p.waitForSelector('.dy'); await until(async () => /November 2026\s+3 movies/.test(await p.innerText('.dy')), 'the month'); assert.equal(await p.locator('.dy-day').count(), 30); assert.equal(await p.locator('.dy-day.on').count(), 2); assert.match(await p.innerText('.sheet'), /1 movie without a date/);
   await p.click('.dy-day:has-text("+1")'); await p.waitForSelector('.sheet .hit:has-text("Up")'); assert.equal(await p.locator('.sheet .hit').count(), 2); await p.locator('.sheet [aria-label=Close]').last().click(); await until(async () => await p.locator('.sheet').count() === 1, 'the day closed');
   await p.click('.dy-day[aria-label*=Heat]'); await p.waitForSelector('.detail');
   await p.done();
@@ -442,7 +442,7 @@ test('Watched asks when; without a day it is still watched, and the day can be a
   await until(async () => await at('Her') === 1, 'watched without a day');
   await p.click('#undo'); await until(async () => await at('Her') === null, 'undone');
   await p.click('#heroDone'); await p.click('.sheet .btn:has-text("Skip the date")'); await until(async () => await at('Her') === 1, 'skipped');
-  await p.click('[data-tab=seen]'); assert.match(await p.innerText('#seen'), /No date\s*1 movie\s*Her/); assert.match(await p.innerText('#statsCard'), /1 movie, \d+ hours/); await p.click('[data-tab=list]');
+  await p.click('[data-tab=seen]'); assert.match(await p.textContent('#seen'), /No date\s*1 movie\s*Her/); assert.match(await p.innerText('#statsCard'), /1 movie, \d+ hours/); await p.click('[data-tab=list]');
   await p.click('#heroDone'); await p.click('.sheet .line:has-text("Yesterday")');
   await until(async () => await seen('Up') === new Date(Date.now() - 864e5).toDateString(), 'yesterday');
   await p.click('#heroDone'); await p.fill('.sheet input[type=date]', '2026-06-15'); assert.equal(await at('Heat'), null); await p.click('.sheet .btn:has-text("Save")');
