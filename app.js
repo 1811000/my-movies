@@ -692,6 +692,7 @@ function showHalf(name) {
 }
 for (const b of document.querySelectorAll('[data-half]')) b.onclick = () => showHalf(b.dataset.half);
 $('showBrowse').onclick = () => showHalf('find');
+const whereLink = title => el('a', { href: 'https://www.justwatch.com/eg/search?q=' + encodeURIComponent(title), target: '_blank', rel: 'noopener' }, el('i', {}, icon('tv')), 'Where to watch');
 function openShow(f) {
   let info = null, season = 0, failed = false;
   const l = openSheet(byShow(f.id)?.title || f.name, box => {
@@ -707,6 +708,9 @@ function openShow(f) {
         !x ? el('button', { class: 'btn white wide', onclick: () => addShow(d) }, icon('plus'), 'Add to my series')
           : p.next ? el('button', { class: 'btn white wide next-ep', onclick: () => tickEpisode(f.id, p.next) }, icon('check'), 'Watched ' + epName(p.next))
           : el('div', { class: 'box mine', style: 'margin-top:0' }, el('b', { class: 'days', text: p.soon ? airs(p.soon.at) : d.going ? 'You’re up to date' : 'Finished' }), el('p', { class: 'soft', text: p.soon ? epName(p.soon) + ' comes out ' + day(p.soon.at) : d.going ? 'No day yet for the next episode' : plural(p.count, 'episode') + ' watched' })),
+        el('div', { class: 'circ' },
+          d.trailer && el('button', { onclick: () => openTrailer(d.name, d.trailer) }, el('i', {}, icon('play')), 'Trailer'), whereLink(d.name),
+          el('button', { onclick: () => share({ title: d.name, year: d.year, imdb: d.id }) }, el('i', {}, icon('share')), 'Share')),
         x ? el('div', { class: 'way-row' }, el('i', { class: 'way' }, el('i', { style: 'width:' + (p.aired ? p.count / p.aired * 100 : 0) + '%' })), el('span', { class: 'soft', text: p.count + ' of ' + p.aired })) : '',
         seasons.length > 1 ? el('div', { class: 'chips', style: 'margin:0 -20px;padding-inline:20px' }, ...seasons.map(s => el('button', { class: 'chip', text: 'Season ' + s, 'aria-pressed': s === season, onclick: () => { tick(); season = s; draw(); } }))) : '',
         airedAll.length ? el('div', { class: 'acts marks' },
@@ -945,7 +949,7 @@ function openMovie(x, source) {
     acts.replaceChildren(el('div', { class: 'acts' }, ...main), el('div', { class: 'circ' },
       f?.trailer && circle('play', 'Trailer', () => openTrailer(v.title, f.trailer)),
       v.m && !v.watchedAt && !wait(f) && circle('pin', nextUp ? 'Up next' : 'Watch next', () => nextUp ? tick() : pin(v.id), nextUp),
-      el('a', { href: 'https://www.justwatch.com/eg/search?q=' + encodeURIComponent(v.title), target: '_blank', rel: 'noopener' }, el('i', {}, icon('tv')), 'Where to watch'),
+      whereLink(v.title),
       circle('share', 'Share', () => share(now()))));
 
     drawMine(v);

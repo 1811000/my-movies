@@ -234,6 +234,7 @@ test('series have their own Discover', async () => {
 test('a season or the whole series is marked watched at once', async () => {
   const p = await open({ saved: [old('Heat', 1)] });
   await p.click('[data-tab=series]'); await p.click('#showAdd'); await p.keyboard.type('sev'); await p.click('.find .hit:has-text("Severance") .tile');
+  assert.equal(await p.getAttribute('.sheet .circ a', 'href'), 'https://www.justwatch.com/eg/search?q=Severance');
   await p.click('.marks .btn:has-text("Mark whole series")'); await p.waitForSelector('.marks .btn.on:has-text("All watched")'); await p.waitForSelector('.sheet:has-text("3 of 3")');
   await p.click('#undo'); await p.waitForSelector('.sheet .btn:has-text("Add to my series")');
   await p.click('.sheet .chip:has-text("Season 1")'); await p.click('.marks .btn:has-text("Mark season 1")'); await p.waitForSelector('.sheet:has-text("2 of 3")');
