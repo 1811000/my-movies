@@ -326,6 +326,32 @@ const dayOf = iso => day(new Date(iso + 'T12:00'));
 // Waited for, and out for less than two weeks.
 const fresh = m => m.info?.out && m.added < Date.parse(m.info.out) && daysTo(m.info.out) > -14;
 
+// Tells, once and as the app opens, which awaited films are out now. The day is checked again first, because it may have moved.
+let telling = false;
+async function tellReleased() {
+  if (telling || !navigator.onLine) return;
+  telling = true;
+  try {
+    const told = prefs.told || [], out = [];
+    for (const m of movies.filter(x => !x.watchedAt && x.info?.out && x.added < Date.parse(x.info.out) && !wait(x.info) && !told.includes(x.id))) {
+      const info = await lookup(m.extra.imdb, 0);
+      if (wait(info)) await patch(m.id, now => now.extra?.imdb === info.id ? { ...now, info, checked: Date.now() } : null, true);
+      else out.push(m.id);
+    }
+    // Never over something that is open: then it waits for the next time.
+    if (!out.length || layers.length || document.hidden) return;
+    prefs.told = [...told, ...out].slice(-200); keep();
+    tick();
+    openSheet(out.length > 1 ? 'These are out now' : 'It’s out now', (box, close) => {
+      box.append(...out.map(byId).filter(Boolean).map(m => {
+        const pic = picture(m.photo || m.info?.poster || m.poster, m.title);
+        return el('div', { class: 'hit', style: 'padding-inline:0' }, el('button', { class: 'tile', onclick: () => openMovie({ id: m.id }, pic) }, pic, el('span', {}, el('b', { text: m.title }), el('span', { class: 'sub', text: 'Came out ' + dayOf(m.info.out) }))));
+      }), el('p', { class: 'soft', style: 'font-size:14px;margin:6px 0 16px', text: 'Cinemas in Egypt can have another day.' }),
+        el('div', { class: 'acts' }, el('button', { class: 'btn', text: 'Later', onclick: close }), out.length === 1 ? el('button', { class: 'btn white', onclick: () => { close(); pin(out[0]); } }, icon('pin'), 'Watch next') : ''));
+    });
+  } catch (e) { console.error(e); } finally { telling = false; }
+}
+
 // Keeps the same elements for the same movies, so nothing flashes and pressed posters stay put.
 function keyed(box, items, key, make, update) {
   box.cards ??= new Map();
@@ -1413,7 +1439,7 @@ for (const n of ['gesturestart', 'contextmenu']) document.addEventListener(n, e 
 
 /* ---------- start, keep fresh, and update by itself ---------- */
 let reg = null, newVersion = 0, lastTouch = 0;
-const wake = () => { if (document.hidden) return renew(); refresh().then(fill).catch(console.error); sync(); reg?.update().catch(() => {}); };
+const wake = () => { if (document.hidden) return renew(); refresh().then(fill).then(tellReleased).catch(console.error); sync(); reg?.update().catch(() => {}); };
 document.addEventListener('visibilitychange', wake);
 window.addEventListener('online', wake);
 setInterval(() => { if (!document.hidden) sync(); }, 30000);
@@ -1436,5 +1462,5 @@ readAllShows().catch(console.error).then(refresh).then(() => {
   render();
   try { const t = sessionStorage.getItem('my-movies.tab'); sessionStorage.removeItem('my-movies.tab'); if (pages[t] && t !== tab) show(t); } catch { /* stay on My List */ }
   sync();
-  fill();
+  fill().then(tellReleased);
 }).catch(e => { console.error(e); ready = true; render(); $('emptyHead').textContent = 'This browser can’t save movies'; $('emptyText').textContent = 'Private browsing may be on.'; });

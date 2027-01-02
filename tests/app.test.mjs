@@ -192,6 +192,18 @@ test('coming soon waits in its own row with a countdown', async () => {
   await p.click('#soon .tile'); await p.waitForSelector('.days'); assert.match(await p.innerText('.detail'), /Jun 30, 2099/);
   await p.done();
 });
+test('an awaited film that is out is told once, on opening', async () => {
+  const film = (id, title, out, n) => old(title, n, { added: Date.UTC(2026, 0, 1), extra: { imdb: id }, info: { id, name: title, year: out.slice(0, 4), out, genres: [], cast: [], director: [], mins: 100, rating: 0, poster: null }, checked: Date.now() });
+  const was = SOON.released; SOON.released = '2026-12-30T00:00:00.000Z';
+  const p = await open({ saved: [film('tt2000001', 'Shrek 5', '2026-12-30', 2), old('Heat', 1)] });
+  await p.waitForSelector('.sheet:has-text("It’s out now")'); assert.match(await p.innerText('.sheet'), /Shrek 5[\s\S]*Dec 30, 2026/); assert.doesNotMatch(await p.innerText('.sheet'), /Heat/);
+  await p.click('.sheet .btn:has-text("Watch next")'); await until(async () => await p.innerText('#heroTitle') === 'Shrek 5', 'up next');
+  await p.reload(); await p.waitForSelector('#search:enabled'); await p.waitForTimeout(500); assert.equal(await p.locator('.sheet').count(), 0);
+  SOON.released = was;
+  const q = await open({ saved: [film('tt2000001', 'Shrek 5', '2026-12-30', 2)] });   // the saved day has passed, but the film was moved
+  await q.waitForSelector('#soonBox:visible'); assert.equal(await q.locator('.sheet').count(), 0);
+  await p.done(); await q.done();
+});
 test('series: add, tick episodes, catch up, back up', async () => {
   const p = await open({ saved: [old('Heat', 1)] });
   await p.click('[data-tab=series]'); await p.click('#showAdd'); await p.keyboard.type('sev'); await p.waitForSelector('.find .hit:has-text("Severance")'); await p.click('.find .hit .quick'); await p.click('.find-top .text-btn');
