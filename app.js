@@ -1402,14 +1402,14 @@ function openStats() {
 }
 const lastSeen = m => views(m).at(-1), newest = (a, b) => lastSeen(b) - lastSeen(a), stars = m => m.extra.rating + ' ★';
 const watchDay = m => (dated(lastSeen(m)) ? day(lastSeen(m)) : 'No date') + (views(m).length > 1 ? ' · watched ' + times(views(m).length) : '');
-function openBehind(title, films, side) {
-  openSheet(title, box => {
+function openBehind(title, films, side, top, none = 'No movies here any more.') {
+  openSheet(title, (box, close) => {
     const draw = () => {
       const all = films();
-      box.replaceChildren(...(all.length ? all.map(m => {
+      box.replaceChildren(...(top ? [top(close)] : []), ...(all.length ? all.map(m => {
         const pic = picture(m.photo || m.info?.poster || m.poster, m.title);
         return el('div', { class: 'hit', style: 'padding-inline:0' }, el('button', { class: 'tile', onclick: () => openMovie({ id: m.id }, pic) }, pic, el('span', {}, el('b', { text: m.title }), el('span', { class: 'sub', text: [m.info?.year, side(m)].filter(Boolean).join(' · ') }))));
-      }) : [el('p', { class: 'soft', text: 'No movies here any more.' })]));
+      }) : [el('p', { class: 'soft', text: none })]));
     };
     draw();
     return draw;
@@ -1435,8 +1435,18 @@ function drawGoal() {
   pic.innerHTML = BUCKET(full, 'bucketA');
   card.replaceChildren(pic, el('span', {}, el('b', { text: goal ? done + ' of ' + plural(goal, 'movie') : 'Set a goal for ' + y }),
     !goal ? 'Fill the bucket, one movie at a time' : left <= 0 ? 'You did it! The bucket is full' : ahead > 0 ? ahead + ' ahead of plan, ' + left + ' to go' : ahead < 0 ? -ahead + ' behind plan, ' + left + ' to go' : 'Right on plan, ' + left + ' to go'), icon('next'));
-  card.onclick = openGoal;
+  card.onclick = goal ? openGoalMovies : openGoal;
   if (grew && done) move(pic, [{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'none' }], 500).onfinish = e => e.target.cancel();
+}
+// The movies that count for this year's goal, the latest first.
+function openGoalMovies() {
+  tick();
+  const y = new Date().getFullYear();
+  openBehind('Your ' + y + ' goal', () => watched(movies, y).sort((a, b) => b.watchedAt - a.watchedAt), m => 'Watched ' + day(m.watchedAt), close => {
+    const done = stats(movies, y).total, goal = prefs.goal, pic = el('i', { class: 'bucket' });
+    pic.innerHTML = BUCKET(pace(done, goal).full, 'bucketC');
+    return el('div', { class: 'goal-top' }, pic, el('span', {}, el('b', { text: done + ' of ' + goal }), done < goal ? goal - done + ' to go' : 'You did it!'), el('button', { class: 'chip', text: 'Change goal', onclick: () => { close(); openGoal(); } }));
+  }, 'Movies you watch in ' + y + ' show up here.');
 }
 function openGoal() {
   const y = new Date().getFullYear();
