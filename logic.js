@@ -33,7 +33,10 @@ export const daysTo = (iso, now = new Date()) => { const [y, m, d] = iso.split('
 // Null for a film that is out. Otherwise the days left, or Infinity when only its year is known.
 export function wait(f, now = new Date()) {
   if (f?.out) { const n = daysTo(f.out, now); return n > 0 ? n : null; }
-  return f?.year > now.getFullYear() ? Infinity : null;
+  // No day yet. A rating means people have seen it. Without one it isn't out if its year is this one or later,
+  // or if it has no length either: such a film is only planned, and its year in the library can be an old guess.
+  const y = now.getFullYear();
+  return f?.year && !f.rating && (f.year >= y || (!f.mins && f.year > y - 10)) ? Infinity : null;
 }
 // In theaters: out for 45 days at most, the time most films stay there. Nobody publishes which cinemas still show one.
 export const showing = (f, now = new Date()) => { const n = f?.out ? daysTo(f.out, now) : 1; return n <= 0 && n >= -45; };

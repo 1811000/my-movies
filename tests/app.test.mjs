@@ -218,6 +218,23 @@ test('what is up next can be changed, for movies and series', async () => {
   await p.waitForTimeout(1100); await p.click('.set.hero .swap'); await p.click('.sheet .hit:has-text("Severance") .tile'); await p.waitForSelector('.set.hero:has-text("Severance")');
   await p.done();
 });
+test('the spin stops with its pick in the middle, and never on the same film twice in a row', async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 15'], serviceWorkers: 'block' });
+  const p = await open({ ctx, saved: [old('Heat', 1, { added: Date.now() }), old('Up', 2, { added: Date.now() }), old('Her', 3, { added: Date.now() })] });
+  await until(async () => (await p.db()).every(m => m.info), 'details'); await p.click('#heroPick');
+  const won = async () => { await p.waitForSelector('.won b'); await p.waitForTimeout(500); return p.evaluate(() => { const s = document.querySelector('.spin').getBoundingClientRect(), n = document.querySelectorAll('.spin-row .pic')[13], b = n.getBoundingClientRect(); return { title: document.querySelector('.won b').textContent, same: n.textContent, off: Math.abs(b.left + b.width / 2 - s.left - s.width / 2), shape: b.width / b.height }; }); };
+  let last = '';
+  for (let i = 0; i < 3; i++) { const w = await won(); assert.equal(w.title, w.same); assert.notEqual(w.title, last); assert.ok(w.off < 3, 'centred: ' + w.off); assert.ok(Math.abs(w.shape - 2 / 3) < .02, 'shape ' + w.shape); last = w.title; await p.click('.acts .btn:has-text("Spin again")'); await p.waitForTimeout(i ? 50 : 300); }
+  await won(); await p.click('.acts .btn:has-text("See it")'); await p.waitForSelector('.detail');
+  await p.done();
+});
+test('the spin never picks a film that is not out', async () => {
+  const y = String(new Date().getFullYear()), film = (title, n, more) => old(title, n, { added: Date.now(), extra: { imdb: 'tt900000' + n }, info: { id: 'tt900000' + n, name: title, year: y, out: '', genres: ['Drama'], cast: [], director: [], mins: 0, rating: 0, poster: null, ...more }, checked: Date.now() });
+  const p = await open({ saved: [film('This Year', 1), film('Dated', 2, { out: '2099-01-01', year: '2099' }), film('Old Guess', 3, { year: String(y - 8) }), film('Seen By People', 4, { rating: 7 }), film('Classic', 5, { year: '1995', rating: 8, mins: 100 })] });
+  assert.equal(await p.locator('#soon .card').count(), 3); await p.click('#heroPick');
+  for (let i = 0; i < 4; i++) { const all = await p.$$eval('.spin-row .pic', n => n.map(x => x.textContent)); assert.ok(all.length && all.every(t => !/This Year|Dated|Old Guess/.test(t)), all.join()); await p.click('.sheet .chip >> nth=0'); await p.waitForTimeout(80); }
+  await p.done();
+});
 test('films in theaters have their own row on My List', async () => {
   const ago = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), film = (title, n, out) => old(title, n, { added: Date.now(), extra: { imdb: 'tt900000' + n }, info: { id: 'tt900000' + n, name: title, year: out.slice(0, 4), out, genres: ['Drama'], cast: [], director: [], mins: 100, rating: 7, poster: null }, checked: Date.now() });
   const p = await open({ saved: [old('Heat', 1, { added: Date.now() + 9e5 }), film('New One', 2, ago(10)), film('Newest', 3, ago(2)), film('Gone', 4, ago(60)), { ...film('Seen', 5, ago(5)), watchedAt: Date.now() }] });
