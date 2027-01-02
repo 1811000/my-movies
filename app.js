@@ -328,7 +328,7 @@ const picture = (src, title) => { const p = el('span', { class: 'pic', 'aria-hid
 const bigger = u => u?.replace('/poster/small/', '/poster/large/');
 
 // "In 12 days", or the year when the day isn't known.
-const until = f => { const n = wait(f); return n === Infinity ? 'Coming in ' + f.year : n === 1 ? 'Tomorrow' : 'In ' + n + ' days'; };
+const until = f => { const n = wait(f); return n === Infinity ? (f.year >= new Date().getFullYear() ? 'Coming in ' + f.year : 'Not out yet') : n === 1 ? 'Tomorrow' : 'In ' + n + ' days'; };
 const since = f => 'Since ' + new Date(f.out + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const dayOf = iso => day(new Date(iso + 'T12:00'));
 // Waited for, and out for less than two weeks.
@@ -1313,10 +1313,10 @@ function openPick() {
   let mood = 'any', short = false, run = 0;
   openSheet('What are we watching?', (box, close) => {
     const moods = el('div', { class: 'chips', style: 'margin:0 -20px;padding-inline:20px' }), stage = el('div', { class: 'spin' }), won = el('div', { class: 'won', role: 'status' }), go = el('button', { class: 'btn white' }, 'See it'), spinAgain = el('button', { class: 'btn' }, icon('dice'), 'Spin again');
-    let winner = null, winPic = null;
+    let winner = null, winPic = null, last = null;
     const chips = () => moods.replaceChildren(...Object.entries(MOODS).map(([k, v]) => [k, v.label]).concat([['short', 'Under 2 hours']]).map(([k, text]) => el('button', { class: 'chip', text, 'aria-pressed': k === 'short' ? short : mood === k, onclick: e => { const x = moods.scrollLeft; if (k === 'short') short = !short; else mood = k; chips(); moods.scrollLeft = x; spin(); } })));
-    function spin() {
-      const mine = ++run, pool = fits(movies.filter(m => !m.watchedAt && !wait(m.info)), mood, short), last = winner?.id;
+    async function spin() {
+      const mine = ++run, pool = fits(movies.filter(m => !m.watchedAt && !wait(m.info)), mood, short);
       winner = null; winPic = null;
       go.disabled = true; spinAgain.disabled = pool.length < 2;
       if (!pool.length) { stage.replaceChildren(el('p', { class: 'soft', text: 'Nothing on your list fits that.' })); won.replaceChildren(); return; }
@@ -1327,12 +1327,17 @@ function openPick() {
       const pics = order.map(m => picture(m.photo || m.info?.poster || m.poster, m.title)), row = el('div', { class: 'spin-row' }, ...pics);
       stage.replaceChildren(row);
       won.replaceChildren();
+      // The posters are loaded before they roll by, but a slow connection doesn't hold the spin for long.
+      const imgs = pics.flatMap(p => [...p.querySelectorAll('img')]);
+      for (const i of imgs) i.loading = 'eager';
+      await Promise.race([Promise.all(imgs.map(i => i.decode().catch(() => {}))), new Promise(ok => setTimeout(ok, calm.matches ? 0 : 900))]);
+      if (mine !== run || !row.isConnected) return;
       const step = pics[1].offsetLeft - pics[0].offsetLeft, at = i => `translateX(${((pics.length - 1) / 2 - i) * step}px)`;
       const a = move(row, [{ transform: at(1) }, { transform: at(13) }], 2100, 'cubic-bezier(.12,.75,.16,1)');
       a.onfinish = () => {
         if (mine !== run) return;
         tick();
-        winner = pick; winPic = pics[13];
+        winner = pick; winPic = pics[13]; last = pick.id;
         move(winPic, [{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'scale(1.05)' }], 420);
         won.replaceChildren(el('b', { text: pick.title }), el('span', { class: 'soft', text: [pick.info?.year, length(pick.info?.mins), pick.info?.genres[0]].filter(Boolean).join(' · ') }));
         go.disabled = false;
