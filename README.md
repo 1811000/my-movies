@@ -10,6 +10,7 @@ A movie list for the iPhone Home Screen: https://1811000.github.io/my-movies/ (G
 | --- | --- |
 | `index.html`, `app.css` | the frame, icons and look |
 | `app.js` | pages, gestures, storage, sync |
+| `coming.json` | the first Coming soon list; after that the app refreshes it itself once a day (films from Wikidata, series and days from Cinemeta) |
 | `logic.js` | matching, sorting, numbers, suggestions, backup checks (no page, no network) |
 | `sw.js` | opens offline, keeps posters already seen |
 | `sync/` | the Cloudflare Worker `my-movies-sync`. Merging does not deploy it |

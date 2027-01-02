@@ -499,13 +499,62 @@ function wideCard(f, show) {
 }
 const offline = retry => el('div', { class: 'note' }, 'Can’t reach the movie library. Check your internet.', el('br'), el('button', { class: 'btn', text: 'Try again', onclick: retry }));
 // One Discover page: rows to look through, and a grid for each genre. Movies and series each have their own.
-function library({ at, genres, more, list, has, own, card, wide, names }) {
+/* ---------- coming soon: both lists refresh themselves once a day, on the phone ---------- */
+const COMING = 'https://popcorn.local/coming-';
+const direct = (url, ms = 20000) => fetch(url, { signal: AbortSignal.timeout(ms) }).then(r => { if (!r.ok) throw Error('status ' + r.status); return r.json(); });
+// Runs `fn` over a list, eight at a time. One that fails gives null.
+async function each(list, fn) {
+  const out = [], left = list.map((x, i) => [x, i]);
+  await Promise.all(Array.from({ length: 8 }, async () => { for (let n; (n = left.shift());) out[n[1]] = await fn(n[0]).catch(() => null); }));
+  return out;
+}
+const finders = {
+  // Wikidata knows which films are on their way, the library knows their day. Films already on the list are checked again, as days move.
+  async movie(old) {
+    const ask = `SELECT ?id (MAX(?n) AS ?known) WHERE { ?f wdt:P577 ?d . FILTER(?d > "${isoDay(Date.now())}T00:00:00Z"^^xsd:dateTime) ?f wdt:P345 ?id ; wdt:P31/wdt:P279? wd:Q11424 ; wikibase:sitelinks ?n } GROUP BY ?id ORDER BY DESC(?known) LIMIT 60`;
+    const found = await direct('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(ask), 60000).then(d => d.results.bindings.map(b => b.id.value).filter(id => /^tt\d+$/.test(id))).catch(e => { console.error(e); return null; });
+    const got = await each([...new Set([...old.map(f => f.id), ...found || []])], async id => {
+      const f = trim((await direct(`${INFO_API}/meta/movie/${id}.json`)).meta);
+      return f && f.poster && { id, name: f.name, year: f.year, out: f.out, poster: f.poster };
+    });
+    const now = new Map(got.filter(Boolean).map(f => [f.id, f]));
+    // Without an answer about a film, what was known about it stays. Without any new answer, try again next time.
+    return { list: [...old.map(f => now.get(f.id) || f), ...[...now.values()].filter(f => !old.some(o => o.id === f.id))], ok: !!found && now.size > 0 };
+  },
+  // Popular running series whose next season, or very first one, has a day.
+  async series(old) {
+    const pages = (await each([0, 50, 100, 150], n => direct(`${INFO_API}/catalog/series/top/skip=${n}.json`))).filter(Boolean);
+    const ids = [...new Set([...old.map(f => f.id), ...pages.flatMap(d => d.metas || []).filter(m => m.status !== 'Ended').map(m => m.id)])];
+    const got = await each(ids, async id => {
+      const f = trimShow((await direct(`${INFO_API}/meta/series/${id}.json`)).meta), v = f?.eps.filter(v => v.e === 1 && v.at > Date.now()).sort((a, b) => a.at - b.at)[0];
+      return { id, name: f?.name, year: f?.year, out: v ? isoDay(v.at) : '', what: v && (v.s === 1 ? 'New' : 'Season ' + v.s), poster: f?.poster };
+    });
+    const now = new Map(got.filter(Boolean).map(f => [f.id, f]));
+    return { list: [...old.filter(f => !now.has(f.id)), ...[...now.values()].filter(f => f.out && f.poster)], ok: pages.length > 0 && now.size > 0 };
+  }
+};
+// Calls `show` with what is known now, and again once a refresh brought news.
+async function coming(kind, show) {
+  const box = await caches.open(DATA).catch(() => null), saved = await box?.match(COMING + kind).then(r => r?.json()).catch(() => null);
+  const ahead = list => list.filter(f => f.out ? daysTo(f.out) > 0 : f.year >= new Date().getFullYear()).sort((a, b) => (a.out || a.year + '-99').localeCompare(b.out || b.year + '-99'));
+  const old = ahead(saved?.list || (await direct('coming.json').catch(() => ({})))[kind] || []);
+  show(old);
+  if (saved && Date.now() - saved.at < 864e5) return;
+  const { list, ok } = await finders[kind](old);
+  if (!ok && !list.length) return;
+  const next = ahead(list);
+  if (ok) await box?.put(COMING + kind, new Response(JSON.stringify({ at: Date.now(), list: next }))).catch(() => {});
+  show(next);
+}
+const soonText = f => { const n = f.out && daysTo(f.out); return [f.what, !f.out ? f.year : n === 1 ? 'Tomorrow' : n < 60 ? 'In ' + n + ' days' : day(new Date(f.out + 'T12:00').getTime())].filter(Boolean).join(' · '); };
+
+function library({ at, genres, more, list, has, own, card, wide, names, kind }) {
   const rows = $(at + 'Rows'), grid = $(at + 'Grid'), chips = $(at + 'Genres'), end = $(at + 'More');
-  let shelves = null, browsing = null, loadedAt = 0, moreSeen = null, page = 0, loading = false;
+  let shelves = null, shown = '', browsing = null, loadedAt = 0, moreSeen = null, page = 0, loading = false;
   const drawChips = () => keyed(chips, genres, g => g, g => el('button', { class: 'chip', text: g, onclick: () => browse(browsing === g ? null : g) }), (n, g) => n.setAttribute('aria-pressed', browsing === g));
   async function open() {
     drawChips();
-    if (browsing || (shelves && Date.now() - loadedAt < 6 * 36e5)) return;
+    if (browsing || (shelves && Date.now() - loadedAt < 36e5)) return;
     loadedAt = Date.now();
     if (!shelves) rows.replaceChildren(shelf('', ghosts(2), true), shelf('Popular now', ghosts(5)));
     const y = new Date().getFullYear();
@@ -514,9 +563,20 @@ function library({ at, genres, more, list, has, own, card, wide, names }) {
     shelves = true;
     // A year that has just begun has few films, so last year's fill the shelf up.
     const recent = [...fresh, ...before].slice(0, 20), liked = suggest(own(), [...top, ...recent, ...best]), cards = all => all.map(f => card(f));
+    // The lists are fetched anew every 12 hours. The page is only drawn again when something changed, or a day has passed.
+    const now = [isoDay(Date.now()), ...[top, recent, best, liked].map(l => l.map(f => f.id).join())].join('|');
+    if (now === shown && rows.querySelector('.coming')) return;
+    shown = now;
+    const soon = el('div', { class: 'coming' });
+    coming(kind, all => {
+      const at = soon.querySelector('.reel')?.scrollLeft || 0;
+      soon.replaceChildren(...all.length ? [shelf('Coming soon', all.slice(0, 40).map(f => { const c = card({ genres: [], rating: 0, ...f }); c.querySelector('.sub').textContent = soonText(f); return c; }))] : []);
+      if (at) soon.querySelector('.reel').scrollLeft = at;
+    }).catch(e => console.error(e));
     const head = [...top.slice(0, 20).filter(f => f.back && !has(f.id)), ...top].slice(0, 6);
     rows.replaceChildren(...[
       shelf('', [...new Set(head)].map(f => wide(f)), true),
+      soon,
       liked.length > 3 && shelf('Because of what you like', cards(liked)),
       top.length && shelf('Popular now', cards(top.slice(0, 20))),
       recent.length && shelf(names.fresh, cards(recent)),
@@ -553,7 +613,7 @@ function library({ at, genres, more, list, has, own, card, wide, names }) {
   }
   return open;
 }
-const discover = library({ at: 'film', genres: GENRES, more: pages.discover, list: (id, opts) => catalog(id, opts), has: byFilm, own: () => movies, card: f => filmCard(f), wide: f => wideCard(f), names: { fresh: 'New movies' } });
+const discover = library({ at: 'film', genres: GENRES, more: pages.discover, list: (id, opts) => catalog(id, opts), has: byFilm, own: () => movies, card: f => filmCard(f), wide: f => wideCard(f), names: { fresh: 'New movies' }, kind: 'movie' });
 
 /* ---------- series: their own section, kept in their own database on this device ---------- */
 let shows = [];
@@ -676,7 +736,7 @@ function showCard(f) {
   return li;
 }
 const quickShow = f => byShow(f.id) ? openShow(f) : addShow(f);
-const discoverShows = library({ at: 'show', genres: [...GENRES, 'Reality-TV'], more: pages.series, list: (id, opts) => showList(opts, id), has: byShow, own: () => shows.map(x => ({ title: x.title, extra: { imdb: x.id }, info: x.info })), card: showCard, wide: f => wideCard(f, true), names: { fresh: 'New series' } });
+const discoverShows = library({ at: 'show', genres: [...GENRES, 'Reality-TV'], more: pages.series, list: (id, opts) => showList(opts, id), has: byShow, own: () => shows.map(x => ({ title: x.title, extra: { imdb: x.id }, info: x.info })), card: showCard, wide: f => wideCard(f, true), names: { fresh: 'New series' }, kind: 'series' });
 // The two halves of the Series page. Each keeps its own place when going back and forth.
 let half = 'mine';
 const places = { mine: 0, find: 0 };
@@ -1493,6 +1553,10 @@ const wake = () => { if (document.hidden) return renew(); refresh().then(fill).t
 document.addEventListener('visibilitychange', wake);
 window.addEventListener('online', wake);
 setInterval(() => { if (!document.hidden) sync(); }, 30000);
+// Discover keeps itself fresh while it is open, and when the app is opened again.
+const freshLists = () => { if (document.hidden || !navigator.onLine) return; if (tab === 'discover') discover(); else if (tab === 'series' && half === 'find') discoverShows(); };
+document.addEventListener('visibilitychange', freshLists);
+setInterval(freshLists, 10 * 60000);
 // Looks for a new version on coming back (wake) and every minute while the app stays open.
 setInterval(() => { if (!document.hidden && navigator.onLine) reg?.update().catch(() => {}); }, 60000);
 window.addEventListener('pageshow', e => { if (e.persisted) wake(); });

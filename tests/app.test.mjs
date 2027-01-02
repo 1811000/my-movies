@@ -27,22 +27,30 @@ LIB.push(SOON);
 const ep = (season, episode, released, name) => ({ season, episode, released, name });
 const SHOW = { id: 'tt3000001', name: 'Severance', releaseInfo: '2022–', status: 'Continuing', runtime: '50 min', genres: ['Drama'], poster: 'https://images.metahub.space/poster/small/tt3000001/img', videos: [ep(0, 1, '2022-01-01', 'Special'), ep(1, 1, '2022-02-18', 'Good News'), ep(1, 2, '2022-02-18', 'Half Loop'), ep(2, 1, '2025-01-17', 'Hello'), ep(2, 2, '2099-01-01', 'Later')] };
 const OTHER = { id: 'tt3000002', name: 'Sherlock', releaseInfo: '2010', genres: ['Crime'], poster: 'https://images.metahub.space/poster/small/tt3000002/img' };
+const SEED = { movie: [{ id: 'tt2000001', name: 'Shrek 5', year: '2099', out: '', poster: SOON.poster }, { id: 'tt2000009', name: 'Long out', year: '2020', out: '2020-01-01', poster: SOON.poster }], series: [] };
+const NEXT = { id: 'tt3000003', name: 'The Pitt', releaseInfo: '2025–', status: 'Continuing', genres: ['Drama'], poster: 'https://images.metahub.space/poster/small/tt3000003/img', videos: [ep(1, 1, '2025-01-09', 'One'), ep(2, 1, '2099-03-08', 'Back'), ep(2, 2, '2099-03-15', 'More')] };
+const COMET = { ...SOON, id: 'tt2000002', name: 'Comet', released: '2099-01-02T00:00:00.000Z' };
 const svg = id => `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="hsl(${id % 14 * 26} 55% 35%)"/><circle cx="130" cy="120" r="70" fill="hsl(${id % 14 * 26 + 50} 70% 60%)"/></svg>`;
 async function open({ saved = [], online = true, ctx, sync } = {}) {
   ctx ??= await browser.newContext({ ...devices['iPhone 15'], serviceWorkers: 'block', reducedMotion: 'reduce' });
   const page = await ctx.newPage(); page.errors = []; page.setDefaultTimeout(5000); page.online = online; page.asked = [];
   page.on('pageerror', e => page.errors.push(e.message));
+  await ctx.route('**/coming.json', r => r.fulfill({ json: SEED }));
   await ctx.route(/^https:/, async r => {
     const u = new URL(r.request().url()), headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
     if (!page.online) return r.abort();
     if (u.hostname === 'images.metahub.space') return r.fulfill({ contentType: 'image/svg+xml', headers, body: svg(+u.pathname.match(/tt(\d+)/)[1]) });
     if (u.hostname === 'v3-cinemeta.strem.io') {
       const p = decodeURIComponent(u.pathname); page.asked.push(p);
+      if (p === '/meta/series/tt3000003.json') return r.fulfill({ headers, json: { meta: NEXT } });
+      if (p === '/catalog/series/top/skip=50.json') return r.fulfill({ headers, json: { metas: [{ ...NEXT, videos: [] }] } });
+      if (p === '/meta/movie/tt2000002.json') return r.fulfill({ headers, json: { meta: COMET } });
       if (p.includes('/series/')) return r.fulfill({ headers, json: p.includes('/meta/') ? { meta: SHOW } : { metas: p.includes('genre=Crime') ? (p.includes('skip') ? [] : [OTHER]) : [{ ...SHOW, videos: undefined }, OTHER] } });
       const one = p.match(/meta\/movie\/(tt\d+)/), q = p.match(/search=(.*)\.json/), g = p.match(/genre=([A-Z][\w-]+)(?:&skip=(\d+))?/);
       const list = q ? LIB.filter(f => f.name.toLowerCase().includes(q[1].toLowerCase())).map(({ id, name, releaseInfo, poster }) => ({ id, name, releaseInfo, poster })) : g ? (g[2] ? [] : LIB.filter(f => f.genres.includes(g[1]))) : LIB;
       return r.fulfill({ headers, json: one ? { meta: LIB.find(f => f.id === one[1]) } : { metas: list } });
     }
+    if (u.hostname === 'query.wikidata.org') { page.asked.push('wikidata'); return page.noWiki ? r.abort() : r.fulfill({ headers, json: { results: { bindings: [{ id: { value: 'tt2000002' } }, { id: { value: 'nonsense' } }] } } }); }
     if (u.hostname.startsWith('my-movies-sync') && sync) {
       if (r.request().method() === 'OPTIONS') return r.fulfill({ headers });
       const a = await sync(new Request('http://x' + u.pathname, { method: 'POST', body: r.request().postData() }));
@@ -229,6 +237,19 @@ test('series have their own Discover', async () => {
   await p.waitForSelector('.set.watch .show'); await p.click('.set.watch .show:has-text("Severance") .quick, .set.hero .show:has-text("Severance") .btn'); await p.waitForSelector('.set.hero:has-text("Severance")');
   await p.click('#halves button:has-text("Discover")'); await p.click('[data-tab=list]'); await p.click('[data-tab=series]'); assert.equal(await p.locator('#seriesFind:visible').count(), 1);
   await p.click('[data-tab=discover]'); await p.waitForSelector('#filmRows h2:has-text("New movies")'); assert.equal((await p.db()).length, 1);
+  await p.done();
+});
+test('Discover shows what is coming soon, and refreshes it once a day', async () => {
+  const p = await open({ saved: [old('Heat', 1)] }), names = sel => p.$$eval(sel + ' .coming .cap', n => n.map(x => x.textContent));
+  await p.click('[data-tab=discover]'); await until(async () => (await names('#filmRows')).join() === 'Comet,Shrek 5', 'the new film, in order, and no film that is out');
+  assert.match(await p.innerText('#filmRows .coming'), /30 Jun 2099|Jun 30, 2099/);
+  await p.click('#filmRows .coming .card:has-text("Comet") .quick'); await until(async () => (await p.db()).some(m => m.title === 'Comet'), 'added');
+  await p.click('[data-tab=series]'); await p.click('#showBrowse'); await until(async () => (await names('#showRows')).join() === 'The Pitt', 'the next season'); assert.match(await p.innerText('#showRows .coming'), /Season 2/);
+  const asked = () => p.asked.filter(a => a === 'wikidata').length; assert.equal(asked(), 1);
+  await p.reload(); await p.waitForSelector('#search:enabled'); await p.click('[data-tab=discover]'); await p.waitForSelector('#filmRows .coming .card'); await p.waitForTimeout(300); assert.equal(asked(), 1);
+  await p.evaluate(async () => { const c = await caches.open('my-movies-data'), k = 'https://popcorn.local/coming-movie', d = await (await c.match(k)).json(); await c.put(k, new Response(JSON.stringify({ ...d, at: d.at - 25 * 36e5 }))); });
+  p.noWiki = true; await p.reload(); await p.waitForSelector('#search:enabled'); await p.click('[data-tab=discover]'); await until(() => asked() === 2, 'asked again after a day'); await p.waitForTimeout(300);
+  assert.equal((await names('#filmRows')).join(), 'Comet,Shrek 5');
   await p.done();
 });
 test('a season or the whole series is marked watched at once', async () => {
