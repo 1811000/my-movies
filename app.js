@@ -609,19 +609,6 @@ function showLine(x) {
   if (p.next) return epName(p.next) + (p.next.name ? ' · ' + p.next.name : '');
   return p.soon ? epName(p.soon) + ' · ' + airs(p.soon.at) : x.info.eps.length ? 'Waiting for news' : 'No episodes listed yet';
 }
-function showRow() {
-  const pic = el('span', { class: 'pic', 'aria-hidden': 'true' }), name = el('b'), line = el('span', { class: 'sub' }), bar = el('i', { class: 'way' }, el('i'));
-  return el('div', { class: 'hit show' }, el('button', { class: 'tile' }, pic, el('span', {}, name, line, bar)), el('button', { class: 'quick' }, el('span', {}, icon('check'))));
-}
-function fillShowRow(n, x) {
-  const p = progress(x), [tile, tickIt] = n.children, text = tile.lastChild.children;
-  setPic(tile.firstChild, x.info?.poster || x.poster, x.title);
-  text[0].textContent = x.title; text[1].textContent = showLine(x);
-  text[2].firstChild.style.width = (p.aired ? p.count / p.aired * 100 : 0) + '%';
-  tile.onclick = () => openShow({ id: x.id });
-  tickIt.hidden = !p.next;
-  if (p.next) { tickIt.setAttribute('aria-label', 'Mark ' + x.title + ' ' + epName(p.next) + ' watched'); tickIt.onclick = () => tickEpisode(x.id, p.next); }
-}
 // A series as a picture: wide with its logo, or its poster. The line, the way bar and the tick sit on it.
 function showTile(wide, big) {
   const pic = el('span', { class: 'pic', 'aria-hidden': 'true' });
@@ -632,7 +619,8 @@ function showTile(wide, big) {
 function fillShowTile(n, x) {
   const p = progress(x), [tile, go] = n.children, on = tile.lastChild, name = on.querySelector('b'), line = on.querySelector('.sub'), way = on.querySelector('.way'), f = x.info;
   setPic(tile.firstChild, n.wide ? f?.back : bigger(f?.poster || x.poster), x.title);
-  name.textContent = x.title; line.textContent = showLine(x);
+  name.textContent = x.title;
+  line.textContent = n.wide || !f ? showLine(x) : p.kind === 'done' ? plural(p.count, 'episode') : p.soon ? airs(p.soon.at) : 'No day yet';
   if (n.big && f?.logo && n.logo !== f.logo) { n.logo = f.logo; const l = el('img', { class: 'logo', alt: '' }); l.onload = () => { n.querySelector('.on-art .logo')?.remove(); n.classList.add('haslogo'); name.before(l); }; l.src = f.logo; }
   way.hidden = p.kind !== 'watch'; way.firstChild.style.width = (p.aired ? p.count / p.aired * 100 : 0) + '%';
   tile.setAttribute('aria-label', x.title + ', ' + showLine(x)); tile.onclick = () => openShow({ id: x.id });
@@ -642,10 +630,12 @@ function fillShowTile(n, x) {
 function drawShows() {
   const last = x => Math.max(x.added, ...Object.values(x.done)), all = shows.map(x => [x, progress(x)]), of = kind => all.filter(a => a[1].kind === kind).map(a => a[0]);
   const sets = [['watch', 'Watch next', of('watch').sort((a, b) => last(b) - last(a))], ['wait', 'New episodes coming', of('wait').sort((a, b) => (progress(a).soon?.at || 1e15) - (progress(b).soon?.at || 1e15))], ['done', 'Finished', of('done').sort((a, b) => last(b) - last(a))]].filter(s => s[2].length);
-  const B = prefs.look === 'B';
-  keyed($('shows'), sets.flatMap(s => s[0] === 'watch' && !B && s[2].length > 1 ? [['hero', '', s[2].slice(0, 1)], [s[0], s[1], s[2].slice(1)]] : [s[0] === 'watch' && !B ? ['hero', '', s[2]] : s]), s => s[0],
-    s => el('section', { class: 'set ' + s[0] + (B ? ' b' : ' a') }, s[1] ? el('div', { class: 'month' }, el('h2', { text: s[1] }), el('span')) : '', el('div', { class: 'set-in' })),
-    (n, s) => { if (s[1]) n.querySelector('.month span').textContent = s[2].length; keyed(n.lastChild, s[2], x => x.id, () => showTile(s[0] === 'hero' || (s[0] === 'watch' && !B), s[0] === 'hero'), fillShowTile); });
+  // The series watched last is the big picture; the others to watch follow in a row under it.
+  const [now, ...others] = sets[0]?.[0] === 'watch' ? sets.shift()[2] : [];
+  if (others.length) sets.unshift(['watch', 'Watch next', others]);
+  if (now) sets.unshift(['hero', '', [now]]);
+  keyed($('shows'), sets, s => s[0], s => el('section', { class: 'set ' + s[0] }, s[1] ? el('div', { class: 'month' }, el('h2', { text: s[1] }), el('span')) : '', el('div', { class: 'set-in' })),
+    (n, s) => { if (s[1]) n.querySelector('.month span').textContent = s[2].length; keyed(n.lastChild, s[2], x => x.id, () => showTile(s[0] === 'hero' || s[0] === 'watch', s[0] === 'hero'), fillShowTile); });
   $('noShows').hidden = shows.length > 0;
   const eps = all.reduce((n, a) => n + a[1].count, 0), hours = Math.round(all.reduce((n, a) => n + a[1].count * (a[0].info?.mins || 0), 0) / 60);
   $('showTotal').hidden = !eps;
