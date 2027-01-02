@@ -207,6 +207,17 @@ test('coming soon waits in its own row with a countdown', async () => {
   await p.click('#soon .tile'); await p.waitForSelector('.days'); assert.match(await p.innerText('.detail'), /Jun 30, 2099/);
   await p.done();
 });
+test('what is up next can be changed, for movies and series', async () => {
+  const p = await open({ saved: [old('Heat', 1), old('Up', 2), old('Her', 3)] });
+  assert.equal(await p.innerText('#heroTitle'), 'Her'); await p.click('#heroSwap'); assert.match(await p.innerText('.sheet .hit >> nth=0'), /Her\s+Up next now/);
+  await p.click('.sheet .hit:has-text("Heat") .tile'); await until(async () => await p.innerText('#heroTitle') === 'Heat', 'Heat is up next'); await p.waitForSelector('.sheet', { state: 'detached' });
+  await p.click('[data-tab=series]'); await p.click('#showAdd'); await p.keyboard.type('s');
+  await p.click('.find .hit:has-text("Severance") .quick'); await p.click('.find-top .text-btn'); await p.waitForSelector('.set.hero:has-text("Severance")'); assert.equal(await p.locator('.set.hero .swap:visible').count(), 0);
+  await p.evaluate(() => new Promise(ok => { const q = indexedDB.open('popcorn-series', 1); q.onsuccess = () => { const t = q.result.transaction('series', 'readwrite'), s = t.objectStore('series'), g = s.get('tt3000001'); g.onsuccess = () => s.put({ ...g.result, id: 'tt3000009', title: 'Second', added: Date.now() + 1000 }); t.oncomplete = () => { q.result.close(); ok(); }; }; }));
+  await p.reload(); await p.waitForSelector('#search:enabled'); await p.click('[data-tab=series]'); await p.waitForSelector('.set.hero:has-text("Second")');
+  await p.waitForTimeout(1100); await p.click('.set.hero .swap'); await p.click('.sheet .hit:has-text("Severance") .tile'); await p.waitForSelector('.set.hero:has-text("Severance")');
+  await p.done();
+});
 test('films in theaters have their own row on My List', async () => {
   const ago = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), film = (title, n, out) => old(title, n, { added: Date.now(), extra: { imdb: 'tt900000' + n }, info: { id: 'tt900000' + n, name: title, year: out.slice(0, 4), out, genres: ['Drama'], cast: [], director: [], mins: 100, rating: 7, poster: null }, checked: Date.now() });
   const p = await open({ saved: [old('Heat', 1, { added: Date.now() + 9e5 }), film('New One', 2, ago(10)), film('Newest', 3, ago(2)), film('Gone', 4, ago(60)), { ...film('Seen', 5, ago(5)), watchedAt: Date.now() }] });

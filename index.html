@@ -55,7 +55,7 @@ if (navigator.standalone || matchMedia('(display-mode:standalone)').matches) doc
     <button class="glass round top-btn" id="settings" aria-label="Settings"><svg><use href="#i-more"/></svg></button>
     <div id="hero" class="hero" hidden>
       <button id="heroOpen" class="hero-pic" aria-label="Open"></button>
-      <div class="hero-text"><p class="eyebrow">Up next</p><h2 id="heroTitle"></h2><p id="heroMeta" class="meta"></p>
+      <div class="hero-text"><button id="heroSwap" class="swap" aria-label="Change what’s up next" hidden>Up next · Change<svg><use href="#i-swap"/></svg></button><p id="heroNext" class="eyebrow">Up next</p><h2 id="heroTitle"></h2><p id="heroMeta" class="meta"></p>
         <div class="row"><button id="heroDone" class="btn white"><svg><use href="#i-check"/></svg>Watched</button><button id="heroPick" class="btn glass"><svg><use href="#i-dice"/></svg>Pick for me</button></div></div>
     </div>
     <div id="empty" class="empty" hidden><div class="fan" aria-hidden="true"><i></i><i></i><i></i></div><h2 id="emptyHead"></h2><p id="emptyText"></p><button id="emptyAdd" class="btn white"><svg><use href="#i-search"/></svg>Find a movie</button><button id="emptyRestore" class="text-btn">Bring back a backup</button></div>
