@@ -220,8 +220,8 @@ test('what is up next can be changed, for movies and series', async () => {
 });
 test('the spin stops with its pick in the middle, and never on the same film twice in a row', async () => {
   const ctx = await browser.newContext({ ...devices['iPhone 15'], serviceWorkers: 'block' });
-  const p = await open({ ctx, saved: [old('Heat', 1, { added: Date.now() }), old('Up', 2, { added: Date.now() }), old('Her', 3, { added: Date.now() })] });
-  await until(async () => (await p.db()).every(m => m.info), 'details'); await p.click('#heroPick');
+  const p = await open({ ctx, saved: [old('Heat', 1, { added: Date.now() }), old('Up', 2, { added: Date.now() }), old('A film with a name that is very long indeed, longer than its poster', 3, { added: Date.now() })] });
+  await until(async () => (await p.db()).every(m => m.info || m.tried), 'details'); await p.click('#heroPick');
   const won = async () => { await p.waitForSelector('.won b'); await p.waitForTimeout(500); return p.evaluate(() => { const s = document.querySelector('.spin').getBoundingClientRect(), n = document.querySelectorAll('.spin-row .pic')[13], b = n.getBoundingClientRect(); return { title: document.querySelector('.won b').textContent, same: n.textContent, off: Math.abs(b.left + b.width / 2 - s.left - s.width / 2), shape: b.width / b.height }; }); };
   let last = '';
   for (let i = 0; i < 3; i++) { const w = await won(); assert.equal(w.title, w.same); assert.notEqual(w.title, last); assert.ok(w.off < 3, 'centred: ' + w.off); assert.ok(Math.abs(w.shape - 2 / 3) < .02, 'shape ' + w.shape); last = w.title; await p.click('.acts .btn:has-text("Spin again")'); await p.waitForTimeout(i ? 50 : 300); }
@@ -241,6 +241,17 @@ test('films in theaters have their own row on My List', async () => {
   await p.waitForSelector('#cinemaBox:visible'); assert.deepEqual(await p.$$eval('#cinema .cap', n => n.map(x => x.textContent)), ['Newest', 'New One']); assert.match(await p.innerText('#cinemaBox'), /In theaters[\s\S]*Since /);
   const list = await p.innerText('#todo'); assert.match(list + await p.innerText('#heroTitle'), /Gone/); assert.doesNotMatch(list, /New One|Newest/);
   await p.click('#cinema .tile'); await p.waitForSelector('.detail'); await p.done();
+});
+test('In theaters shows on My List with nothing saved, and lists kept by an older version are fetched again', async () => {
+  const was = SOON.released; SOON.released = new Date(Date.now() - 5 * 864e5).toISOString();
+  try {
+    const ctx = await browser.newContext({ ...devices['iPhone 15'], serviceWorkers: 'block', reducedMotion: 'reduce' }), first = await ctx.newPage(); await first.goto(url + 'popcorn-192.png');
+    await first.evaluate(async () => { const c = await caches.open('my-movies-data'); for (const p of ['top', 'year/genre=' + new Date().getFullYear(), 'year/genre=' + (new Date().getFullYear() - 1)]) await c.put('https://v3-cinemeta.strem.io/catalog/movie/' + p + '.json', new Response(JSON.stringify({ at: Date.now(), data: [{ id: 'tt2000001', name: 'Shrek 5', year: '2026', genres: [], cast: [], director: [], rating: 0, poster: null }] }))); });
+    const p = await open({ ctx, saved: [old('Heat', 1)] });
+    await p.waitForSelector('#theaterIdeas:visible .card'); assert.match(await p.innerText('#cinemaBox'), /In theaters[\s\S]*Shrek 5\s+Since /);
+    await p.click('#theaterIdeas .quick'); await p.waitForSelector('#cinema:visible .tile'); assert.equal(await p.locator('#theaterIdeas:visible').count(), 0);
+    await p.done();
+  } finally { SOON.released = was; }
 });
 test('Discover has the films in theaters, for movies only', async () => {
   const was = SOON.released; SOON.released = new Date(Date.now() - 5 * 864e5).toISOString();

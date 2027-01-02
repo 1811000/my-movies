@@ -60,7 +60,7 @@ test('the yearly goal knows the plan', () => {
 });
 test('films that are not out yet', () => {
   const now = new Date(2027, 0, 2, 23, 30);
-  assert.deepEqual([wait({ out: '2027-01-03' }, now), wait({ out: '2027-01-02' }, now), wait({ out: '', year: '2028' }, now), wait({ year: '2027' }, now), wait({ year: '2027', rating: 7 }, now), wait({ year: '2018' }, now), wait({ year: '2018', mins: 90 }, now), wait({ year: '1970' }, now), wait(null, now)], [1, null, Infinity, Infinity, null, Infinity, null, null, null]);
+  assert.deepEqual([wait({ out: '2027-01-03' }, now), wait({ out: '2027-01-02' }, now), wait({ out: '', year: '2028' }, now), wait({ year: '2027' }, now), wait({ year: '2027', rating: 7 }, now), wait({ year: '2018' }, now), wait({ year: '2018', mins: 90 }, now), wait({ year: '1970' }, now), wait({ year: '' }, now), wait({ year: '', mins: 90 }, now), wait(null, now)], [1, null, Infinity, Infinity, null, Infinity, null, null, Infinity, null, null]);
 });
 test('a series knows the next episode', () => {
   const v = (season, episode, released) => ({ season, episode, released, name: 'E' + episode }), info = trimShow({ id: 'tt5', name: 'S', status: 'Continuing', videos: [v(2, 1, '2030-01-01'), v(1, 2, '2020-01-02'), v(1, 1, '2020-01-01'), v(1, 1, '2020-01-01'), v(0, 1, '2019-01-01'), null] }), now = Date.UTC(2027, 0, 2);
