@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra } from '../logic.js';
+import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace } from '../logic.js';
 
 const film = (name, more) => ({ id: 'tt1', name, year: '2000', genres: [], rating: 7, mins: 100, director: [], ...more });
 test('titles and lengths', () => {
@@ -47,4 +47,14 @@ test('backups come back clean, other files are refused', () => {
   assert.deepEqual(list, [{ id: 'a', title: 'A', added: 5, watchedAt: null, photo: null, extra: { note: 'n' } }]);
   assert.throws(() => readBackup('{}'));
   assert.deepEqual(cleanExtra(null), {});
+});
+test('every viewing counts, in its own year', () => {
+  const at = (y, m) => new Date(y, m, 5).getTime(), A = { title: 'A', watchedAt: at(2027, 0), extra: { seen: [at(2026, 3), 1] }, info: film('A', { mins: 120 }) }, later = { title: 'B', watchedAt: null, extra: { seen: [at(2026, 3)] }, info: film('B', { mins: 60 }) };
+  assert.deepEqual([stats([A, later]).total, stats([A, later]).hours, stats([A, later], 2026).total, stats([A, later], 2026).months[3], stats([A, later], 2027).hours], [4, 7, 2, 2, 2]);
+  const older = withViews(A, [...views(A), at(2025, 1)]); assert.equal(older.watchedAt, at(2027, 0)); assert.equal(older.extra.seen.length, 3);
+  assert.deepEqual(cleanExtra({ seen: ['x', -1, 5] }), { seen: [5] }); assert.deepEqual(cleanExtra({ seen: [] }), {});
+});
+test('the yearly goal knows the plan', () => {
+  const mid = new Date(2027, 6, 2, 12);
+  assert.deepEqual([pace(30, 50, mid), pace(20, 50, mid).ahead, pace(60, 50, mid).full, pace(3, 0, mid).full], [{ full: .6, ahead: 5 }, -5, 1, 0]);
 });

@@ -1,4 +1,4 @@
-import { norm, length, trim, match, SORTS, arrange, count, stats, watched, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra } from './logic.js';
+import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra } from './logic.js';
 
 const PHOTO_API = 'https://dailyjoy-push.asser1811.workers.dev/photo';
 const SYNC_API = 'https://my-movies-sync.asser1811.workers.dev';
@@ -243,6 +243,20 @@ function askWhen(title, save) {
 }
 const askWatched = id => askWhen(byId(id).title, t => setWatched(id, t));
 const askAdd = f => askWhen(f.name, t => addFilm(f, t));
+// Another viewing of a movie already watched: the earlier days stay, and it counts again.
+const askAgain = id => askWhen(byId(id).title, async t => {
+  const m = byId(id);
+  if (!m) return;
+  tick();
+  if (await guard(() => patch(id, x => withViews(x, [...views(x), t])))) toast(m.title + ' watched ' + times(views(byId(id)).length), () => patch(id, x => ({ ...x, watchedAt: m.watchedAt, extra: m.extra })));
+});
+const times = n => n === 1 ? 'once' : n === 2 ? 'twice' : n + ' times';
+// Back on My List to be watched once more. The days it was watched stay in the numbers.
+async function watchLater(id) {
+  const m = byId(id);
+  tick();
+  if (await guard(() => patch(id, x => ({ ...x, watchedAt: null, extra: cleanExtra({ ...x.extra, pin: undefined, seen: views(x) }) })))) toast(m.title + ' is back on My List', () => patch(id, x => ({ ...x, watchedAt: m.watchedAt, extra: m.extra })));
+}
 async function addFilm(f, watchedAt = null) {
   if (byFilm(f.id)) return byFilm(f.id).id;
   const id = crypto.randomUUID();
@@ -259,7 +273,7 @@ async function setWatched(id, watchedAt) {
   if (!m) return;
   tick();
   const back = { watchedAt: m.watchedAt, extra: m.extra };
-  if (await guard(() => patch(id, x => ({ ...x, watchedAt, extra: { ...x.extra, pin: undefined } })))) toast(watchedAt ? watchedText(m.title, watchedAt) : m.title + ' is back on My List', () => patch(id, x => ({ ...x, ...back })));
+  if (await guard(() => patch(id, x => watchedAt ? withViews({ ...x, extra: { ...x.extra, pin: undefined } }, [...x.extra?.seen || [], watchedAt]) : { ...x, watchedAt, extra: cleanExtra({ ...x.extra, pin: undefined, seen: [] }) }))) toast(watchedAt ? watchedText(m.title, watchedAt) : m.title + ' is back on My List', () => patch(id, x => ({ ...x, ...back })));
 }
 async function removeMovie(id) {
   const { dirty, ...m } = await get(id);
@@ -323,7 +337,8 @@ function fillMovieCard(li, m) {
   setPic(pic, m.photo || m.info?.poster || m.poster, m.title);
   cap.textContent = m.title;
   li.querySelector('.mini')?.remove();
-  sub.textContent = m.watchedAt ? (m.extra?.rating || !dated(m.watchedAt) ? '' : day(m.watchedAt)) : [m.info?.year, length(m.info?.mins)].filter(Boolean).join(' · ');
+  const again = views(m).length;
+  sub.textContent = m.watchedAt ? [again > 1 && 'Watched ' + times(again), !m.extra?.rating && again < 2 && dated(m.watchedAt) && day(m.watchedAt)].filter(Boolean).join('') : [m.info?.year, length(m.info?.mins)].filter(Boolean).join(' · ');
   sub.hidden = !sub.textContent;
   if (m.watchedAt && m.extra?.rating) li.firstChild.append(el('span', { class: 'stars mini', role: 'img', 'aria-label': m.extra.rating + ' stars', style: '--v:' + m.extra.rating }));
 }
@@ -393,9 +408,11 @@ function render() {
     n.querySelector('.month span').textContent = plural(x.list.length, 'movie');
     keyed(n.lastChild, x.list, m => m.id, movieCard, fillMovieCard);
   });
-  $('statsCard').hidden = $('statsBtn').hidden = !seen.length;
-  if (seen.length) {
-    const y = statsYear(), s = stats(seen, y), when = y ? ' in ' + y : '';
+  drawGoal();
+  const ever = watched(movies).length > 0;
+  $('statsCard').hidden = $('statsBtn').hidden = !ever;
+  if (ever) {
+    const y = statsYear(), s = stats(movies, y), when = y ? ' in ' + y : '';
     $('statsCard').replaceChildren(el('span', {}, el('b', { text: 'Your watch time' + when }), plural(s.total, 'movie') + (s.hours ? ', ' + plural(s.hours, 'hour') : '') + (s.average ? ', ' + s.average.toFixed(1) + '★ average' : '')), icon('next'));
     $('statsBtn').replaceChildren(el('i', { text: '🍿', 'aria-hidden': 'true' }), (s.hours ? plural(s.hours, 'hour') : plural(s.total, 'movie')) + when);
     $('statsBtn').setAttribute('aria-label', 'Your watch time' + when + ': ' + plural(s.total, 'movie') + ', ' + plural(s.hours, 'hour'));
@@ -601,7 +618,7 @@ function movieMenu(x, pic) {
   if (!v) return;
   const items = [];
   if (!v.m) items.push({ label: 'Add to My List', icon: 'plus', run: () => addFilm(v.f) }, { label: 'I’ve watched it', icon: 'seen', run: () => askAdd(v.f) });
-  else if (v.watchedAt) items.push({ label: 'Back to My List', icon: 'back', run: () => setWatched(v.id, null) });
+  else if (v.watchedAt) items.push({ label: 'Watched it again', icon: 'again', run: () => askAgain(v.id) }, { label: 'Watch again later', icon: 'back', run: () => watchLater(v.id) });
   else items.push({ label: 'Mark watched', icon: 'check', run: () => askWatched(v.id) }, { label: 'Watch next', icon: 'pin', run: () => pin(v.id) });
   items.push({ label: 'Share', icon: 'share', run: () => share(v) });
   if (v.m) items.push({ label: 'Remove', icon: 'trash', danger: true, run: () => removeMovie(v.id) });
@@ -703,7 +720,7 @@ function openMovie(x, source) {
 
     const big = (cls, ic, label, run) => el('button', { class: 'btn ' + cls, onclick: run }, icon(ic), label);
     const main = !v.m ? [big('white', 'plus', 'My List', () => addFilm(now().f)), big('glass', 'check', 'Watched', () => askAdd(now().f))]
-      : v.watchedAt ? [big('glass', 'back', 'Watch it again', () => setWatched(v.id, null))]
+      : v.watchedAt ? [big('white', 'again', 'Watched again', () => askAgain(v.id)), big('glass', 'back', 'Watch later', () => watchLater(v.id))]
       : [big('white', 'check', 'Mark watched', () => askWatched(v.id))];
     const circle = (ic, label, run, on) => el('button', { onclick: run, class: on ? 'on' : null }, el('i', {}, icon(ic)), label);
     const nextUp = upNext?.id === v.id;
@@ -727,7 +744,7 @@ function openMovie(x, source) {
       if (v.watchedAt) {
         mine.rate = rater(v.extra.rating || 0, n => guard(() => extra(v.id, { rating: n })));
         const date = el('input', { type: 'date', 'aria-label': 'Day you watched it', max: isoDay(Date.now()) });
-        date.onchange = () => { if (!date.value) return; const [y, m, d] = date.value.split('-').map(Number), t = new Date(y, m - 1, d, 12).getTime(); if (t > 0) guard(() => patch(v.id, r => ({ ...r, watchedAt: Math.min(t, Date.now()) }))); };
+        date.onchange = () => { if (!date.value) return; const [y, m, d] = date.value.split('-').map(Number), t = new Date(y, m - 1, d, 12).getTime(); if (t > 0) guard(() => patch(v.id, r => withViews(r, [...r.extra?.seen || [], Math.min(t, Date.now())]))); };
         mine.date = date; mine.when = el('span', { class: 'soft' });
         mine.append(el('div', { class: 'box mine' }, el('h3', { text: 'How was it?' }), mine.rate), el('div', { class: 'box', style: 'padding-block:2px' }, el('div', { class: 'line' }, el('span', { text: 'Watched' }), mine.when, date)));
       }
@@ -738,6 +755,15 @@ function openMovie(x, source) {
       note.onblur = save;
       mine.note = save;
       mine.append(el('label', { class: 'box', style: 'display:block' }, note));
+    }
+    if (v.m) {
+      const before = v.watchedAt ? views(v.m).slice(0, -1).reverse() : views(v.m).reverse(), key = before.join();
+      if (mine.past?.dataset.key !== key) {
+        mine.past?.remove();
+        mine.past = el('div', { class: 'box', 'data-key': key, style: 'padding-block:2px' }, ...before.map(t => el('div', { class: 'line' }, el('span', { text: v.watchedAt ? 'Also watched' : 'Watched before' }), el('span', { class: 'soft', text: dated(t) ? day(t) : 'No date' }),
+          el('button', { class: 'round', 'aria-label': 'Remove this day', onclick: () => { const m = byId(v.id); guard(() => patch(v.id, x => { const seen = [...x.extra?.seen || []]; seen.splice(seen.indexOf(t), 1); return { ...x, extra: cleanExtra({ ...x.extra, seen }) }; })).then(ok => ok && toast('Day removed', () => patch(v.id, x => ({ ...x, extra: m.extra })))); } }, icon('close')))));
+        if (before.length) mine.insertBefore(mine.past, mine.lastChild);
+      }
     }
     if (mine.date && v.watchedAt) { const has = dated(v.watchedAt); mine.date.value = has ? isoDay(v.watchedAt) : ''; mine.when.textContent = has ? day(v.watchedAt) : 'Add the date'; }
   }
@@ -783,7 +809,7 @@ function openMovie(x, source) {
   scrim.onclick = close;
   more.onclick = () => {
     const v = now();
-    openMenu(more, v.m ? [{ label: 'Edit title or photo', icon: 'edit', run: () => openEdit(v.id) }, { label: 'Wrong movie?', icon: 'swap', run: () => openSwap(v.id) }, { label: 'Remove', icon: 'trash', danger: true, run: () => { close(); removeMovie(v.id); } }] : [{ label: 'Share', icon: 'share', run: () => share(v) }]);
+    openMenu(more, v.m ? [{ label: 'Edit title or photo', icon: 'edit', run: () => openEdit(v.id) }, { label: 'Wrong movie?', icon: 'swap', run: () => openSwap(v.id) }, ...(v.watchedAt || v.extra.seen ? [{ label: 'I haven’t watched it', icon: 'back', run: () => setWatched(v.id, null) }] : []), { label: 'Remove', icon: 'trash', danger: true, run: () => { close(); removeMovie(v.id); } }] : [{ label: 'Share', icon: 'share', run: () => share(v) }]);
   };
   pull(panel, {
     scroller: () => scroll, side: true,
@@ -957,7 +983,7 @@ function openPick() {
 }
 
 /* ---------- the year in numbers: every number opens the movies behind it ---------- */
-const statsYears = () => [...new Set(movies.filter(m => dated(m.watchedAt)).map(m => new Date(m.watchedAt).getFullYear()))].sort((a, b) => b - a);
+const statsYears = () => [...new Set(movies.flatMap(views).filter(dated).map(t => new Date(t).getFullYear()))].sort((a, b) => b - a);
 const statsYear = () => statsYears().includes(prefs.year) ? prefs.year : 0;   // the year chosen in the stats; 0 is all time
 function openStats() {
   openSheet('Your movies', box => {
@@ -971,10 +997,11 @@ function openStats() {
           num(s.total, s.total === 1 ? 'movie' : 'movies', s.total ? behind(title('Watched'), () => true, newest, watchDay) : null),
           num(s.hours, s.hours === 1 ? 'hour' : 'hours', s.hours ? behind(title('Longest first'), m => m.info?.mins, (a, b) => b.info.mins - a.info.mins, m => length(m.info.mins)) : null),
           num(s.average ? s.average.toFixed(1) : '–', 'average stars', s.average ? behind(title('Your stars'), m => m.extra?.rating, (a, b) => b.extra.rating - a.extra.rating, stars) : null)),
+        s.total ? el('button', { class: 'btn white wide', style: 'margin-bottom:16px', onclick: () => { tick(); openCard(y); } }, icon('share'), y ? 'My ' + y + ' in movies' : 'My life in movies') : '',
         ...(y ? [el('h3', { class: 'soft', style: 'font-size:15px', text: 'Movies each month' }),
         el('div', { class: 'bars' }, ...s.months.map((n, i) => {
           const d = new Date(y, i, 1), name = d.toLocaleDateString(undefined, { month: 'long' });
-          return el('button', { disabled: n ? null : '', 'aria-label': name + ': ' + plural(n, 'movie'), onclick: behind(name + ' ' + y, m => new Date(m.watchedAt).getMonth() === i, newest, watchDay) }, n || '', el('i', { style: 'height:' + (n ? Math.max(6, n / most * 80) : 0) + 'px' }), el('u', { text: d.toLocaleDateString(undefined, { month: 'narrow' }) }));
+          return el('button', { disabled: n ? null : '', 'aria-label': name + ': ' + plural(n, 'movie'), onclick: behind(name + ' ' + y, m => views(m).some(t => dated(t) && new Date(t).getFullYear() === y && new Date(t).getMonth() === i), newest, watchDay) }, n || '', el('i', { style: 'height:' + (n ? Math.max(6, n / most * 80) : 0) + 'px' }), el('u', { text: d.toLocaleDateString(undefined, { month: 'narrow' }) }));
         }))] : []),
         ...(s.best ? list('Your favourite', [[s.best.title, stars(s.best), () => openMovie({ id: s.best.id })]]) : []),
         ...list('Most watched genres', s.genres.map(([n, c]) => [n, c, behind(title(n), m => m.info?.genres?.includes(n), newest, watchDay)])),
@@ -984,7 +1011,8 @@ function openStats() {
     return draw;
   });
 }
-const newest = (a, b) => b.watchedAt - a.watchedAt, stars = m => m.extra.rating + ' ★', watchDay = m => dated(m.watchedAt) ? day(m.watchedAt) : 'No date';
+const lastSeen = m => views(m).at(-1), newest = (a, b) => lastSeen(b) - lastSeen(a), stars = m => m.extra.rating + ' ★';
+const watchDay = m => (dated(lastSeen(m)) ? day(lastSeen(m)) : 'No date') + (views(m).length > 1 ? ' · watched ' + times(views(m).length) : '');
 function openBehind(title, films, side) {
   openSheet(title, box => {
     const draw = () => {
@@ -996,6 +1024,86 @@ function openBehind(title, films, side) {
     };
     draw();
     return draw;
+  });
+}
+
+/* ---------- the yearly goal: a bucket that fills up ---------- */
+// Plain glass in the theme's own colours; the level is how far the year's goal has come.
+const BUCKET = (full, id) => {
+  const top = 100 - full * 80, body = 'M17 18h66l-8.600 76a7 7 0 0 1-7 6.200H32.600a7 7 0 0 1-7-6.200z';
+  return `<svg viewBox="0 0 100 108" aria-hidden="true"><defs><clipPath id="${id}"><path d="${body}"/></clipPath><linearGradient id="${id}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--hi)"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".55"/></linearGradient></defs>
+  <g clip-path="url(#${id})" stroke="none"><rect width="100" height="108" fill="rgb(var(--i)/.08)"/>${full ? `<rect y="${top}" width="100" height="${108 - top}" fill="url(#${id}f)"/><rect y="${top}" width="100" height="1.500" fill="rgb(var(--i)/.55)"/>` : ''}<path d="M26 18h7l5 84h-7z" fill="rgb(var(--i)/.14)"/></g>
+  <path d="${body}" fill="none" stroke="rgb(var(--i)/.4)" stroke-width="2"/><path d="M12 18h76" stroke="rgb(var(--i)/.85)" stroke-width="4"/></svg>`;
+};
+function drawGoal() {
+  const card = $('goalCard'), y = new Date().getFullYear(), goal = prefs.goal || 0, done = stats(movies, y).total, key = [y, goal, done, movies.length > 0].join();
+  card.hidden = !movies.length;
+  if (card.dataset.key === key) return;
+  const grew = card.dataset.key && goal;
+  card.dataset.key = key;
+  const { full, ahead } = pace(done, goal), left = goal - done;
+  const pic = el('i', { class: 'bucket' });
+  pic.innerHTML = BUCKET(full, 'bucketA');
+  card.replaceChildren(pic, el('span', {}, el('b', { text: goal ? done + ' of ' + plural(goal, 'movie') : 'Set a goal for ' + y }),
+    !goal ? 'Fill the bucket, one movie at a time' : left <= 0 ? 'You did it! The bucket is full' : ahead > 0 ? ahead + ' ahead of plan, ' + left + ' to go' : ahead < 0 ? -ahead + ' behind plan, ' + left + ' to go' : 'Right on plan, ' + left + ' to go'), icon('next'));
+  card.onclick = openGoal;
+  if (grew && done) move(pic, [{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'none' }], 500).onfinish = e => e.target.cancel();
+}
+function openGoal() {
+  const y = new Date().getFullYear();
+  openSheet('Your ' + y + ' goal', (box, close) => {
+    let n = prefs.goal || 50;
+    const pic = el('div', { class: 'bucket large' }), num = el('b', { role: 'status' }), text = el('p', { class: 'soft' });
+    const draw = () => { const per = n / 12; pic.innerHTML = BUCKET(pace(stats(movies, y).total, n).full, 'bucketB'); num.textContent = plural(n, 'movie'); text.textContent = per >= 1.5 ? 'About ' + Math.round(per) + ' a month' : per >= .75 ? 'About one a month' : 'One every ' + plural(Math.round(12 / n), 'month'); };
+    const step = (label, by) => el('button', { class: 'btn', text: label, 'aria-label': (by > 0 ? 'Add ' : 'Take away ') + Math.abs(by), onclick: () => { tick(); n = Math.min(999, Math.max(1, n + by)); draw(); } });
+    const set = v => { prefs.goal = v; keep(); close(); render(); };
+    draw();
+    box.append(el('div', { class: 'goal' }, pic, num, text), el('div', { class: 'acts', style: 'margin-bottom:12px' }, step('−10', -10), step('−1', -1), step('+1', 1), step('+10', 10)), el('button', { class: 'btn white wide', text: 'Save goal', onclick: () => set(n) }),
+      prefs.goal ? el('button', { class: 'text-btn', style: 'width:100%;justify-content:center;margin-top:6px', text: 'Remove the goal', onclick: () => set(0) }) : '');
+  });
+}
+
+/* ---------- your year in movies: a picture to share ---------- */
+function drawCard(y) {
+  const s = stats(movies, y), c = el('canvas', { width: '1080', height: '1920' }), x = c.getContext('2d'), sans = '-apple-system, system-ui, "Segoe UI", sans-serif';
+  // The card wears the theme chosen in Settings.
+  const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue('--' + n).trim(), rgb = (n, o = 1) => `rgba(${v(n).split(' ').join(',')},${o})`;
+  const ink = rgb('i'), faint = rgb('i', .62), hi = v('hi');
+  x.fillStyle = rgb('g'); x.fillRect(0, 0, 1080, 1920);
+  for (const [gx, gy, size, color] of [[940, 120, 900, hi], [60, 1750, 800, v('accent')]]) { const g = x.createRadialGradient(gx, gy, 0, gx, gy, size); g.addColorStop(0, color); g.addColorStop(1, rgb('g', 0)); x.globalAlpha = .34; x.fillStyle = g; x.fillRect(0, 0, 1080, 1920); }
+  x.globalAlpha = 1; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+  const write = (t, at, size, weight = 700, color = ink, wide = 920, px = 540) => { do { x.font = `${weight} ${size}px ${sans}`; size -= 2; } while (x.measureText(t).width > wide && size > 26); let cut = t; while (x.measureText(cut).width > wide && cut.length > 2) cut = cut.slice(0, -2).trimEnd() + '…'; x.fillStyle = color; x.fillText(cut, px, at); };
+  const panel = (px, py, w, h) => { x.fillStyle = rgb('i', .08); x.beginPath(); x.roundRect(px, py, w, h, 48); x.fill(); };
+  write(y ? 'My ' + y : 'My life', 250, 110, 800); write('in movies', 360, 84, 700, hi);
+  const hero = s.hours || s.total;
+  write(String(hero), 720, 330, 800); write(s.hours ? (s.hours === 1 ? 'hour' : 'hours') + ' of movies' : s.total === 1 ? 'movie' : 'movies', 810, 58, 600, faint);
+  panel(80, 890, 445, 250); panel(555, 890, 445, 250);
+  write(String(s.total), 1030, 120, 800, ink, 400, 302); write(s.total === 1 ? 'movie' : 'movies', 1095, 42, 600, faint, 400, 302);
+  write(s.average ? s.average.toFixed(1) + ' ★' : '–', 1030, 120, 800, v('star'), 400, 777); write('average stars', 1095, 42, 600, faint, 400, 777);
+  let at = 1170;
+  const most = Math.max(...s.months), rows = [['Favourite movie', s.best?.title], ['Top genre', s.genres[0]?.[0]], y ? ['Busiest month', most ? new Date(y, s.months.indexOf(most), 1).toLocaleDateString(undefined, { month: 'long' }) : ''] : ['Top director', s.directors[0]?.[0]]].filter(r => r[1]);
+  for (const [a, b] of rows) { panel(80, at, 920, 170); write(a, at + 62, 38, 600, faint); write(b, at + 132, 62, 800); at += 200; }
+  write('Popcorn', 1850, 46, 700, faint);
+  return c;
+}
+function openCard(y) {
+  const name = y ? 'My ' + y + ' in movies' : 'My life in movies';
+  openSheet(name, box => {
+    const c = drawCard(y), pic = el('img', { class: 'year-card', alt: name + ', a picture with your numbers' }), go = el('button', { class: 'btn white wide', disabled: true }, icon('share'), 'Share');
+    // The picture is made before the tap: the iPhone only opens its share window straight from one.
+    c.toBlob(blob => {
+      if (!blob) return toast('The picture didn’t work. Please try again.');
+      const file = new File([blob], 'popcorn-' + (y || 'all') + '.png', { type: 'image/png' });
+      pic.src = c.toDataURL('image/png');
+      go.disabled = false;
+      go.onclick = async () => {
+        try {
+          if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file] });
+          const u = URL.createObjectURL(file); el('a', { href: u, download: file.name }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+        } catch (e) { if (e.name !== 'AbortError') { console.error(e); toast('Sharing isn’t working right now.'); } }
+      };
+    }, 'image/png');
+    box.append(pic, go);
   });
 }
 
@@ -1038,8 +1146,9 @@ function restore(done) {
   file.onchange = async () => {
     const f = file.files[0]; file.value = '';
     if (!f) return;
-    let list;
-    try { list = readBackup(await f.text()); } catch { return toast('That file isn’t a Popcorn backup.'); }
+    let list, goal;
+    try { const t = await f.text(); list = readBackup(t); goal = JSON.parse(t).goal; } catch { return toast('That file isn’t a Popcorn backup.'); }
+    if (!prefs.goal && Number.isInteger(goal) && goal > 0 && goal < 1000) { prefs.goal = goal; keep(); }
     const have = new Set(movies.flatMap(m => [m.id, norm(m.title)])), add = list.filter(m => !have.has(m.id) && !have.has(norm(m.title)));
     if (await guard(async () => { if (add.length) await store('readwrite', s => { let q; for (const m of add) q = s.put({ ...m, dirty: crypto.randomUUID() }); return q; }); await saved(); })) { done?.(); toast(add.length ? plural(add.length, 'movie') + ' brought back' : 'Everything in that backup is already here.'); fill(); }
   };
@@ -1047,7 +1156,7 @@ function restore(done) {
 }
 async function backup() {
   const name = 'popcorn-' + isoDay(Date.now()) + '.json';
-  const f = new File([JSON.stringify({ app: 'my-movies', made: Date.now(), movies: movies.map(({ id, title, watchedAt, photo, added, extra }) => ({ id, title, watchedAt, photo, added, extra })) })], name, { type: 'application/json' });
+  const f = new File([JSON.stringify({ app: 'my-movies', made: Date.now(), goal: prefs.goal || undefined, movies: movies.map(({ id, title, watchedAt, photo, added, extra }) => ({ id, title, watchedAt, photo, added, extra })) })], name, { type: 'application/json' });
   try {
     if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer:coarse)').matches) return await navigator.share({ files: [f] });
     const url = URL.createObjectURL(f);
