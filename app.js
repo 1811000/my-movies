@@ -1,4 +1,4 @@
-import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, wait, daysTo, trimShow, progress, key, readShows, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra, part, ownSeries, inOrder } from './logic.js';
+import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, wait, daysTo, trimShow, progress, key, readShows, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra, part, stem, planned, ownSeries, inOrder } from './logic.js';
 
 const PHOTO_API = 'https://dailyjoy-push.asser1811.workers.dev/photo';
 const SYNC_API = 'https://my-movies-sync.asser1811.workers.dev';
@@ -558,21 +558,22 @@ function soonText(f) {
 }
 
 /* ---------- the other parts of a film: part 2 comes first in More like this ---------- */
-const PARTS = 'https://popcorn.local/parts-';
+const PARTS = 'https://popcorn.local/all-parts-';
 async function findParts(film) {
   const box = await caches.open(DATA).catch(() => null), saved = await box?.match(PARTS + film.id).then(r => r?.json()).catch(() => null);
   if (saved && Date.now() - saved.at < 7 * 864e5) return saved.data;
   const me = `?f wdt:P345 "${film.id}" ; `, ask = `SELECT DISTINCT ?s ?id ?n WHERE { hint:Query hint:optimizer "None" . { ${me}wdt:P156 ?g . BIND(1 AS ?n) } UNION { ${me}wdt:P155 ?g } UNION { ${me}wdt:P179 ?s . ?g wdt:P179 ?s } ?g wdt:P345 ?id }`;
-  const named = part(film.name);
+  const named = part(film.name), own = stem(film.name), url = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(ask);
   const [rows, hits] = await Promise.all([
-    direct('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(ask)).then(d => d.results.bindings.filter(b => /^tt\d+$/.test(b.id.value))).catch(e => { console.error(e); return null; }),
-    searchFilms(named.base).catch(() => null)
+    // It is sometimes slow to answer: then it is asked once more.
+    direct(url, 7000).catch(() => direct(url)).then(d => d.results.bindings.filter(b => /^tt\d+$/.test(b.id.value))).catch(e => { console.error(e); return null; }),
+    searchFilms(own).catch(() => null)
   ]);
   const known = rows || [], next = known.filter(b => b.n).map(b => b.id.value);
   const sure = new Set([...known.filter(b => !b.s).map(b => b.id.value), ...ownSeries(known.filter(b => b.s).map(b => [b.s.value, b.id.value]), film.id)]);
-  const maybe = (hits || []).filter(f => { const p = part(f.name); return p.base === named.base && p.n !== named.n && f.id !== film.id; }).map(f => f.id);
+  const maybe = (hits || []).filter(f => stem(f.name) === own && norm(f.name) !== norm(film.name)).map(f => f.id);
   const got = (await each([...new Set([...sure, ...maybe])], id => lookup(id, 72))).filter(Boolean), people = f => [...f.cast, ...f.director], mine = people(film);
-  // Same title with another number: only with someone from this film in it, as strangers use famous titles too. Shorts are left out.
+  // Same title with another number or ending: only with someone from this film in it, as strangers use famous titles too. Shorts are left out.
   const good = got.filter(f => f.id !== film.id && !f.genres.includes('Short') && (wait(f) || !f.mins || f.mins > 44) && (sure.has(f.id) || people(f).some(n => mine.includes(n))));
   // The next number in the title wins, then what Wikidata says follows.
   const number = good.find(f => { const p = part(f.name); return p.base === named.base && p.n === named.n + 1; }), data = inOrder(film, good, number?.id || next.find(id => good.some(f => f.id === id)));
@@ -1093,7 +1094,7 @@ function openMovie(x, source) {
       const show = () => {
         const rest = alike.filter(p => !parts.some(f => f.id === p.id));
         if (gone || parts.length + rest.length < (parts.length ? 1 : 3)) return;
-        like.replaceChildren(shelf('More like this', [...parts.map(f => { const c = filmCard(f), after = (f.out || f.year) > (film.out || film.year); if (f === parts[0] && after) c.querySelector('.sub').textContent = ['Next part', f.year].filter(Boolean).join(' · '); return c; }), ...rest.map(p => filmCard(p))]));
+        like.replaceChildren(shelf('More like this', [...parts.map(f => { const c = filmCard(f), after = planned(f) || (f.out || f.year) > (film.out || film.year); if (f === parts[0] && after) c.querySelector('.sub').textContent = ['Next part', planned(f) ? 'Not out yet' : f.year].filter(Boolean).join(' · '); else if (planned(f)) c.querySelector('.sub').textContent = 'Not out yet'; return c; }), ...rest.map(p => filmCard(p))]));
       };
       const more = async () => {
         const pool = (await Promise.all(g.slice(0, 2).map(n => catalog('top', 'genre=' + n)))).flat(), seen = new Set([film.id]);

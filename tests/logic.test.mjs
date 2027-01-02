@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace, wait, trimShow, progress, readShows, part, ownSeries, inOrder } from '../logic.js';
+import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace, wait, trimShow, progress, readShows, part, stem, ownSeries, inOrder } from '../logic.js';
 
 const film = (name, more) => ({ id: 'tt1', name, year: '2000', genres: [], rating: 7, mins: 100, director: [], ...more });
 test('titles and lengths', () => {
@@ -74,10 +74,13 @@ test('a series knows the next episode', () => {
 
 test('the other parts of a film', () => {
   assert.deepEqual(['Dune: Part Two', 'Iron Man 2', 'The Godfather Part II', 'Blade Runner 2049', '1917'].map(n => part(n)), [{ base: 'dune', n: 2 }, { base: 'iron man', n: 2 }, { base: 'the godfather', n: 2 }, { base: 'blade runner 2049', n: 1 }, { base: '1917', n: 1 }]);
+  assert.deepEqual(['Avatar', 'Avatar: The Way of Water', 'Shrek 2', 'Dune: Part Two', 'Spider-Man: No Way Home', 'Up'].map(stem), ['avatar', 'avatar', 'shrek', 'dune', 'spider man', 'up']);
   const studio = Array.from({ length: 30 }, (_, i) => ['studio', 'x' + i]);
   assert.deepEqual(ownSeries([...studio, ['studio', 'a'], ['own', 'a'], ['own', 'b'], ['own', 'c']], 'a'), ['b', 'c']);
   assert.deepEqual(ownSeries([...studio, ['studio', 'a']], 'a'), []);
   const f = (id, out) => ({ id, out }), all = [f('1', '2001-01-01'), f('3', '2007-01-01'), f('4', '2010-01-01')];
-  assert.deepEqual(inOrder(f('2', '2004-01-01'), all).map(x => x.id), ['3', '4', '1']);
-  assert.deepEqual(inOrder(f('2', '2004-01-01'), all, '4').map(x => x.id), ['4', '3', '1']);
+  assert.deepEqual(inOrder(f('2', '2004-01-01'), all).map(x => x.id), ['3', '1', '4']);
+  assert.deepEqual(inOrder(f('2', '2004-01-01'), [{ id: '5', out: '', year: '1999' }, ...all]).map(x => x.id), ['3', '1', '4', '5']);
+  assert.deepEqual(inOrder(f('2', '2004-01-01'), [{ id: '5', name: 'Avatar 5', out: '2031-12-01' }, { id: '4', name: 'Avatar 4', out: '', year: '2018' }]).map(x => x.id), ['4', '5']);
+  assert.deepEqual(inOrder(f('2', '2004-01-01'), all, '4').map(x => x.id), ['4', '1', '3']);
 });
