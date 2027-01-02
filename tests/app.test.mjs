@@ -231,6 +231,15 @@ test('series have their own Discover', async () => {
   await p.click('[data-tab=discover]'); await p.waitForSelector('#filmRows h2:has-text("New movies")'); assert.equal((await p.db()).length, 1);
   await p.done();
 });
+test('a season or the whole series is marked watched at once', async () => {
+  const p = await open({ saved: [old('Heat', 1)] });
+  await p.click('[data-tab=series]'); await p.click('#showAdd'); await p.keyboard.type('sev'); await p.click('.find .hit:has-text("Severance") .tile');
+  await p.click('.marks .btn:has-text("Mark whole series")'); await p.waitForSelector('.marks .btn.on:has-text("All watched")'); await p.waitForSelector('.sheet:has-text("3 of 3")');
+  await p.click('#undo'); await p.waitForSelector('.sheet .btn:has-text("Add to my series")');
+  await p.click('.sheet .chip:has-text("Season 1")'); await p.click('.marks .btn:has-text("Mark season 1")'); await p.waitForSelector('.sheet:has-text("2 of 3")');
+  await p.click('.marks .btn.on:has-text("Season 1")'); await p.waitForSelector('.sheet:has-text("0 of 3")');
+  await p.done();
+});
 test('without internet the list opens and movies can still be added', async () => {
   const p = await open({ saved: [old('Heat', 1)], online: false });
   assert.equal(await p.innerText('#heroTitle'), 'Heat');
