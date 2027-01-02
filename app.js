@@ -601,6 +601,24 @@ async function tickEpisode(id, v) {
   if (before.length) toast(epName(v) + ' watched. Tick the ' + before.length + ' before it?', () => mark(id, before, true), 'Yes');
   else if (on) toast(x.title + ' ' + epName(v) + ' watched', () => mark(id, [v], false));
 }
+// A season or the whole series at once, only what has aired. A series that isn't saved yet is added first.
+async function markMany(f, list, on, what) {
+  const was = byShow(f.id);
+  tick();
+  const ok = await guard(() => changeShow(f.id, x => {
+    x ||= { id: f.id, title: f.name, poster: f.poster, added: Date.now(), info: f, at: Date.now(), done: {} };
+    const done = { ...x.done };
+    for (const v of list) if (on) done[key(v)] ||= Date.now(); else delete done[key(v)];
+    return { ...x, done };
+  }));
+  if (ok) toast(what + (on ? ' marked as watched' : ' not watched any more'), () => changeShow(f.id, x => was ? x && { ...x, done: was.done } : null));
+}
+// Press and hold on a series.
+function showMenu(id, pic) {
+  const x = byShow(id), p = progress(x), aired = (x.info?.eps || []).filter(v => v.at && v.at <= Date.now());
+  openMenu(pic, [...(p.next ? [{ label: 'Watched ' + epName(p.next), icon: 'check', run: () => tickEpisode(id, p.next) }, { label: 'Season ' + p.next.s + ' watched', icon: 'check', run: () => markMany(x.info, aired.filter(v => v.s === p.next.s), true, 'Season ' + p.next.s) }, { label: 'Whole series watched', icon: 'seen', run: () => markMany(x.info, aired, true, 'Whole series') }] : []),
+    { label: 'Remove', icon: 'trash', danger: true, run: () => removeShow(id) }], true);
+}
 const airs = t => { const n = daysTo(isoDay(t)); return n <= 0 ? 'Today' : n === 1 ? 'Tomorrow' : n < 60 ? 'In ' + n + ' days' : day(t); };
 function showLine(x) {
   const p = progress(x);
@@ -614,10 +632,12 @@ function showTile(wide, big) {
   const pic = el('span', { class: 'pic', 'aria-hidden': 'true' });
   const n = el('div', { class: 'show art' + (wide ? ' wide-art' : '') + (big ? ' big-art' : '') }, el('button', { class: 'tile' }, pic, el('span', { class: 'shade' }), el('span', { class: 'on-art' }, el('b'), el('span', { class: 'sub' }), el('i', { class: 'way' }, el('i')))), el('button', { class: big ? 'btn white' : 'quick' }));
   n.wide = wide; n.big = big;
+  hold(n.firstChild, () => showMenu(n.show, pic));
   return n;
 }
 function fillShowTile(n, x) {
   const p = progress(x), [tile, go] = n.children, on = tile.lastChild, name = on.querySelector('b'), line = on.querySelector('.sub'), way = on.querySelector('.way'), f = x.info;
+  n.show = x.id;
   setPic(tile.firstChild, n.wide ? f?.back : bigger(f?.poster || x.poster), x.title);
   name.textContent = x.title;
   line.textContent = n.wide || !f ? showLine(x) : p.kind === 'done' ? plural(p.count, 'episode') : p.soon ? airs(p.soon.at) : 'No day yet';
@@ -681,6 +701,7 @@ function openShow(f) {
       const seasons = [...new Set(d.eps.map(v => v.s))];
       season ||= p.next?.s || p.soon?.s || seasons.at(-1) || 0;
       const list = d.eps.filter(v => v.s === season), aired = list.filter(v => v.at && v.at <= Date.now()), all = aired.length > 0 && aired.every(v => x?.done[key(v)]);
+      const airedAll = d.eps.filter(v => v.at && v.at <= Date.now()), whole = airedAll.length > 0 && airedAll.every(v => x?.done[key(v)]);
       const wide = d.back ? el('div', { class: 'pic show-pic' }, Object.assign(el('img', { alt: '', src: d.back }), { onload() { this.classList.add('on'); }, onerror() { this.parentNode?.remove(); } })) : '';
       box.replaceChildren(wide, el('p', { class: 'meta' }, d.rating ? el('span', { class: 'gold', text: '★ ' + d.rating.toFixed(1) + ' · ' }) : null, [d.years, plural(seasons.length, 'season'), d.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · ')),
         !x ? el('button', { class: 'btn white wide', onclick: () => addShow(d) }, icon('plus'), 'Add to my series')
@@ -688,7 +709,9 @@ function openShow(f) {
           : el('div', { class: 'box mine', style: 'margin-top:0' }, el('b', { class: 'days', text: p.soon ? airs(p.soon.at) : d.going ? 'You’re up to date' : 'Finished' }), el('p', { class: 'soft', text: p.soon ? epName(p.soon) + ' comes out ' + day(p.soon.at) : d.going ? 'No day yet for the next episode' : plural(p.count, 'episode') + ' watched' })),
         x ? el('div', { class: 'way-row' }, el('i', { class: 'way' }, el('i', { style: 'width:' + (p.aired ? p.count / p.aired * 100 : 0) + '%' })), el('span', { class: 'soft', text: p.count + ' of ' + p.aired })) : '',
         seasons.length > 1 ? el('div', { class: 'chips', style: 'margin:0 -20px;padding-inline:20px' }, ...seasons.map(s => el('button', { class: 'chip', text: 'Season ' + s, 'aria-pressed': s === season, onclick: () => { tick(); season = s; draw(); } }))) : '',
-        x && aired.length ? el('button', { class: 'text-btn', text: all ? 'Untick season ' + season : 'Mark season ' + season + ' watched', onclick: async () => { const was = x.done; tick(); if (await mark(f.id, aired, !all)) toast(all ? 'Season unticked' : 'Season ' + season + ' watched', () => changeShow(f.id, y => y && { ...y, done: was })); } }) : '',
+        airedAll.length ? el('div', { class: 'acts marks' },
+          seasons.length > 1 && aired.length ? el('button', { class: 'btn' + (all ? ' on' : ''), 'aria-pressed': all, onclick: () => markMany(d, aired, !all, 'Season ' + season) }, all && icon('check'), all ? 'Season ' + season + ' watched' : 'Mark season ' + season) : '',
+          el('button', { class: 'btn' + (whole ? ' on' : ''), 'aria-pressed': whole, onclick: () => markMany(d, airedAll, !whole, 'Whole series') }, whole && icon('check'), whole ? 'All watched' : 'Mark whole series')) : '',
         list.length ? el('div', { class: 'group' }, ...list.map(v => { const has = !!x?.done[key(v)], out = v.at && v.at <= Date.now();
           return el('button', { class: 'line ep' + (has ? ' in' : ''), disabled: !x || (!out && !has), 'aria-pressed': has, onclick: () => tickEpisode(f.id, v) }, el('span', {}, v.e + '. ' + (v.name || 'Episode ' + v.e), el('small', { text: v.at ? (out ? day(v.at) : airs(v.at)) : 'No day yet' })), el('i', { class: 'dot' }, has ? icon('check') : '')); })) : el('p', { class: 'soft', text: 'No episodes listed yet.' }),
         d.about ? el('p', { class: 'about', text: d.about }) : '',
