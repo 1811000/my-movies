@@ -477,7 +477,7 @@ function show(name) {
   $('glow').style.transform = `translateX(${at.indexOf(name) * 100}%)`;
   for (const b of document.querySelectorAll('[data-tab]')) if (b.dataset.tab === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   if (name === 'discover') discover();
-  if (name === 'series') popularShows();
+  if (name === 'series') showHalf(half);
 }
 for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => show(b.dataset.tab);
 pages.list.onscroll = () => pages.list.classList.toggle('scrolled', pages.list.scrollTop > (upNext ? $('hero').offsetHeight - 30 : 60));
@@ -485,73 +485,75 @@ for (const p of [pages.series, pages.discover, pages.seen]) p.onscroll = () => p
 
 /* ---------- discover ---------- */
 const GENRES = ['Action', 'Comedy', 'Romance', 'Drama', 'Thriller', 'Horror', 'Sci-Fi', 'Fantasy', 'Animation', 'Family', 'Adventure', 'Crime', 'Mystery', 'History', 'Documentary'];
-let shelves = null, browsing = null, loadedAt = 0;
-function genreChips() {
-  keyed($('genres'), GENRES, g => g, g => el('button', { class: 'chip', text: g, onclick: () => browse(browsing === g ? null : g) }), (n, g) => n.setAttribute('aria-pressed', browsing === g));
-}
 const ghosts = n => Array.from({ length: n }, () => el('li', { class: 'ghost' }));
 const shelf = (title, kids, wide) => el('section', { class: 'shelf' }, title && el('h2', { text: title }), el('ul', { class: 'reel' + (wide ? ' wide' : '') }, ...kids));
-function wideCard(f) {
+function wideCard(f, show) {
   const pic = el('span', { class: 'pic' }), over = el('span', { class: 'over' }, el('b', { text: f.name }), [f.year, f.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · '));
   setPic(pic, f.back, f.name);
   pic.firstChild.remove();
   if (f.logo) { const l = el('img', { class: 'logo', alt: '' }); l.onload = () => { l.classList.add('on'); over.classList.add('haslogo'); }; l.onerror = () => l.remove(); l.src = f.logo; pic.append(l); }
   pic.append(over);
-  const li = el('li', { class: 'card', 'data-film': f.id }, el('button', { class: 'tile', 'aria-label': f.name, onclick: () => openMovie({ film: f }, pic) }, pic), el('button', { class: 'quick', onclick: () => quickAdd(f, pic) }, el('span', {}, icon('plus'))));
-  hold(li.firstChild, () => movieMenu({ film: f }, pic));
-  markQuick(li);
+  const li = el('li', { class: 'card', [show ? 'data-show' : 'data-film']: f.id }, el('button', { class: 'tile', 'aria-label': f.name, onclick: () => show ? openShow(f) : openMovie({ film: f }, pic) }, pic), el('button', { class: 'quick', onclick: () => show ? quickShow(f) : quickAdd(f, pic) }, el('span', {}, icon('plus'))));
+  if (show) markShow(li); else { hold(li.firstChild, () => movieMenu({ film: f }, pic)); markQuick(li); }
   return li;
 }
 const offline = retry => el('div', { class: 'note' }, 'Can’t reach the movie library. Check your internet.', el('br'), el('button', { class: 'btn', text: 'Try again', onclick: retry }));
-async function discover() {
-  genreChips();
-  if (browsing || (shelves && Date.now() - loadedAt < 6 * 36e5)) return;
-  loadedAt = Date.now();
-  if (!shelves) $('rows').replaceChildren(shelf('', ghosts(2), true), shelf('Popular now', ghosts(5)));
-  const y = new Date().getFullYear();
-  const [top, fresh, before, best] = (await Promise.allSettled([catalog('top'), catalog('year', 'genre=' + y), catalog('year', 'genre=' + (y - 1)), catalog('imdbRating')])).map(r => r.value || []);
-  if (!top.length && !best.length) { loadedAt = 0; if (!shelves) $('rows').replaceChildren(offline(discover)); return; }
-  shelves = true;
-  // A year that has just begun has few films, so last year's fill the shelf up.
-  const recent = [...fresh, ...before].slice(0, 20), own = suggest(movies, [...top, ...recent, ...best]), cards = list => list.map(f => filmCard(f));
-  const head = [...top.slice(0, 20).filter(f => f.back && !byFilm(f.id)), ...top].slice(0, 6);
-  $('rows').replaceChildren(...[
-    shelf('', [...new Set(head)].map(wideCard), true),
-    own.length > 3 && shelf('Because of what you like', cards(own)),
-    top.length && shelf('Popular now', cards(top.slice(0, 20))),
-    recent.length && shelf('New movies', cards(recent)),
-    best.length && shelf('Loved by everyone', cards(best.slice(0, 20)))
-  ].filter(Boolean));
+// One Discover page: rows to look through, and a grid for each genre. Movies and series each have their own.
+function library({ at, genres, more, list, has, own, card, wide, names }) {
+  const rows = $(at + 'Rows'), grid = $(at + 'Grid'), chips = $(at + 'Genres'), end = $(at + 'More');
+  let shelves = null, browsing = null, loadedAt = 0, moreSeen = null, page = 0, loading = false;
+  const drawChips = () => keyed(chips, genres, g => g, g => el('button', { class: 'chip', text: g, onclick: () => browse(browsing === g ? null : g) }), (n, g) => n.setAttribute('aria-pressed', browsing === g));
+  async function open() {
+    drawChips();
+    if (browsing || (shelves && Date.now() - loadedAt < 6 * 36e5)) return;
+    loadedAt = Date.now();
+    if (!shelves) rows.replaceChildren(shelf('', ghosts(2), true), shelf('Popular now', ghosts(5)));
+    const y = new Date().getFullYear();
+    const [top, fresh, before, best] = (await Promise.allSettled([list('top'), list('year', 'genre=' + y), list('year', 'genre=' + (y - 1)), list('imdbRating')])).map(r => r.value || []);
+    if (!top.length && !best.length) { loadedAt = 0; if (!shelves) rows.replaceChildren(offline(open)); return; }
+    shelves = true;
+    // A year that has just begun has few films, so last year's fill the shelf up.
+    const recent = [...fresh, ...before].slice(0, 20), liked = suggest(own(), [...top, ...recent, ...best]), cards = all => all.map(f => card(f));
+    const head = [...top.slice(0, 20).filter(f => f.back && !has(f.id)), ...top].slice(0, 6);
+    rows.replaceChildren(...[
+      shelf('', [...new Set(head)].map(f => wide(f)), true),
+      liked.length > 3 && shelf('Because of what you like', cards(liked)),
+      top.length && shelf('Popular now', cards(top.slice(0, 20))),
+      recent.length && shelf(names.fresh, cards(recent)),
+      best.length && shelf('Loved by everyone', cards(best.slice(0, 20)))
+    ].filter(Boolean));
+  }
+  async function browse(genre) {
+    tick();
+    browsing = genre;
+    page = 0; loading = false;
+    drawChips();
+    rows.hidden = !!genre;
+    grid.hidden = !genre;
+    moreSeen?.disconnect();
+    if (!genre) return open();
+    grid.replaceChildren(...ghosts(12));
+    await nextPage(genre);
+    moreSeen = new IntersectionObserver(x => { if (x[0].isIntersecting) nextPage(genre); }, { root: more, rootMargin: '600px' });
+    if (browsing === genre) moreSeen.observe(end);
+  }
+  async function nextPage(genre) {
+    if (loading || browsing !== genre || page < 0) return;
+    loading = true;
+    const first = !page, id = n => n.dataset.film || n.dataset.show, skip = grid.querySelectorAll('.card').length;
+    try {
+      const got = await list('top', 'genre=' + genre + (first ? '' : '&skip=' + skip));
+      if (browsing !== genre) return;
+      if (first) grid.replaceChildren();
+      const have = new Set([...grid.children].map(id)), add = got.filter(f => !have.has(f.id));
+      grid.append(...add.map(f => card(f)));
+      page = add.length ? page + 1 : -1;
+    } catch { if (browsing === genre && first) grid.replaceChildren(el('li', { style: 'grid-column:1/-1' }, offline(() => browse(genre)))); }
+    finally { if (browsing === genre) loading = false; }
+  }
+  return open;
 }
-let moreSeen = null, page = 0, loading = false;
-async function browse(genre) {
-  tick();
-  browsing = genre;
-  page = 0; loading = false;
-  genreChips();
-  $('rows').hidden = !!genre;
-  $('genreGrid').hidden = !genre;
-  moreSeen?.disconnect();
-  if (!genre) return discover();
-  $('genreGrid').replaceChildren(...ghosts(12));
-  await nextPage(genre);
-  moreSeen = new IntersectionObserver(x => { if (x[0].isIntersecting) nextPage(genre); }, { root: pages.discover, rootMargin: '600px' });
-  if (browsing === genre) moreSeen.observe($('more'));
-}
-async function nextPage(genre) {
-  if (loading || browsing !== genre || page < 0) return;
-  loading = true;
-  const first = !page, skip = $('genreGrid').querySelectorAll('.card').length;
-  try {
-    const list = await catalog('top', 'genre=' + genre + (first ? '' : '&skip=' + skip));
-    if (browsing !== genre) return;
-    if (first) $('genreGrid').replaceChildren();
-    const have = new Set([...$('genreGrid').children].map(n => n.dataset.film)), add = list.filter(f => !have.has(f.id));
-    $('genreGrid').append(...add.map(f => filmCard(f)));
-    page = add.length ? page + 1 : -1;
-  } catch { if (browsing === genre && first) $('genreGrid').replaceChildren(el('li', { style: 'grid-column:1/-1' }, offline(() => browse(genre)))); }
-  finally { if (browsing === genre) loading = false; }
-}
+const discover = library({ at: 'film', genres: GENRES, more: pages.discover, list: (id, opts) => catalog(id, opts), has: byFilm, own: () => movies, card: f => filmCard(f), wide: f => wideCard(f), names: { fresh: 'New movies' } });
 
 /* ---------- series: their own section, kept in their own database on this device ---------- */
 let shows = [];
@@ -574,7 +576,7 @@ async function changeShow(id, fn) {
   await readAllShows();
 }
 const showLookup = (id, hours) => web(`/meta/series/${id}.json`, hours, d => { const f = trimShow(d.meta); if (!f) throw Error('no details'); return { ...f, id }; });
-const showList = (opts = '') => web(`/catalog/series/top${opts && '/' + opts}.json`, 12, films);
+const showList = (opts = '', id = 'top') => web(`/catalog/series/${id}${opts && '/' + opts}.json`, 12, films);
 // New episodes: a running series is looked up twice a day, an ended one every two weeks.
 async function freshShows() {
   for (const x of shows) if (!x.info || Date.now() - x.at > (x.info.going ? 12 : 24 * 14) * 36e5) {
@@ -639,18 +641,27 @@ function markShow(n) {
 }
 function showCard(f) {
   const li = el('li', { class: 'card', 'data-show': f.id }, el('button', { class: 'tile', onclick: () => openShow(f) }, picture(f.poster, f.name), el('span', { class: 'cap', text: f.name }), el('span', { class: 'sub', text: [f.year, f.rating ? '★ ' + f.rating.toFixed(1) : ''].filter(Boolean).join(' · ') })),
-    el('button', { class: 'quick', onclick: () => byShow(f.id) ? openShow(f) : addShow(f) }, el('span')));
+    el('button', { class: 'quick', onclick: () => quickShow(f) }, el('span')));
   markShow(li);
   return li;
 }
-let popularAt = 0;
-async function popularShows() {
-  if (Date.now() - popularAt < 6 * 36e5) return;
-  popularAt = Date.now();
-  if (!$('showRows').children.length) $('showRows').replaceChildren(shelf('Popular series', ghosts(5)));
-  try { const top = await showList(); $('showRows').replaceChildren(shelf('Popular series', top.slice(0, 30).map(showCard))); }
-  catch { popularAt = 0; $('showRows').replaceChildren(offline(popularShows)); }
+const quickShow = f => byShow(f.id) ? openShow(f) : addShow(f);
+const discoverShows = library({ at: 'show', genres: [...GENRES, 'Reality-TV'], more: pages.series, list: (id, opts) => showList(opts, id), has: byShow, own: () => shows.map(x => ({ title: x.title, extra: { imdb: x.id }, info: x.info })), card: showCard, wide: f => wideCard(f, true), names: { fresh: 'New series' } });
+// The two halves of the Series page. Each keeps its own place when going back and forth.
+let half = 'mine';
+const places = { mine: 0, find: 0 };
+function showHalf(name) {
+  const go = name !== half;
+  if (go) { tick(); places[half] = pages.series.scrollTop; }
+  half = name;
+  $('seriesMine').hidden = name !== 'mine'; $('seriesFind').hidden = name !== 'find';
+  $('halves').dataset.at = name;
+  for (const b of $('halves').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.half === name);
+  if (name === 'find') discoverShows();
+  if (go) { pages.series.scrollTop = places[name]; move($(name === 'find' ? 'seriesFind' : 'seriesMine'), [{ opacity: 0, transform: `translateX(${name === 'find' ? 18 : -18}px)` }, { opacity: 1, transform: 'none' }], 300).onfinish = e => e.target.cancel(); }
 }
+for (const b of document.querySelectorAll('[data-half]')) b.onclick = () => showHalf(b.dataset.half);
+$('showBrowse').onclick = () => showHalf('find');
 function openShow(f) {
   let info = null, season = 0, failed = false;
   const l = openSheet(byShow(f.id)?.title || f.name, box => {

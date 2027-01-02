@@ -71,19 +71,27 @@ if (navigator.standalone || matchMedia('(display-mode:standalone)').matches) doc
   <main class="page" id="page-series" aria-labelledby="seriesHead" hidden>
     <header class="bar"><span class="bar-t">Series</span></header>
     <h1 id="seriesHead" class="big">Series</h1>
+    <div id="halves" class="halves" role="group" aria-label="Series" data-at="mine"><i aria-hidden="true"></i><button data-half="mine" aria-pressed="true">My series</button><button data-half="find" aria-pressed="false">Discover</button></div>
+    <section id="seriesMine">
     <p id="showTotal" class="soft total" hidden></p>
-    <div id="noShows" class="empty low"><h2>Which series are you watching?</h2><p>Add one, tick off each episode, and always know which one is next.</p><button id="showAdd" class="btn white"><svg><use href="#i-search"/></svg>Find a series</button></div>
+    <div id="noShows" class="empty low"><h2>Which series are you watching?</h2><p>Add one, tick off each episode, and always know which one is next.</p><button id="showBrowse" class="btn white"><svg><use href="#i-discover"/></svg>Discover series</button><button id="showAdd" class="text-btn">Search by name</button></div>
     <div id="shows"></div>
+    </section>
+    <section id="seriesFind" hidden>
+    <div class="chips" id="showGenres" role="group" aria-label="Genre"></div>
     <div id="showRows"></div>
+    <ul class="grid" id="showGrid" hidden></ul>
+    <div id="showMore" class="more"></div>
+    </section>
   </main>
 
   <main class="page" id="page-discover" aria-labelledby="discoverHead" hidden>
     <header class="bar"><span class="bar-t">Discover</span></header>
     <h1 id="discoverHead" class="big">Discover</h1>
-    <div class="chips" id="genres" role="group" aria-label="Genre"></div>
-    <div id="rows"></div>
-    <ul class="grid" id="genreGrid" hidden></ul>
-    <div id="more"></div>
+    <div class="chips" id="filmGenres" role="group" aria-label="Genre"></div>
+    <div id="filmRows"></div>
+    <ul class="grid" id="filmGrid" hidden></ul>
+    <div id="filmMore" class="more"></div>
   </main>
 
   <main class="page" id="page-seen" aria-labelledby="seenHead" hidden>

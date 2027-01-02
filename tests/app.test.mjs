@@ -26,6 +26,7 @@ const SOON = { id: 'tt2000001', name: 'Shrek 5', releaseInfo: '2099', released: 
 LIB.push(SOON);
 const ep = (season, episode, released, name) => ({ season, episode, released, name });
 const SHOW = { id: 'tt3000001', name: 'Severance', releaseInfo: '2022–', status: 'Continuing', runtime: '50 min', genres: ['Drama'], poster: 'https://images.metahub.space/poster/small/tt3000001/img', videos: [ep(0, 1, '2022-01-01', 'Special'), ep(1, 1, '2022-02-18', 'Good News'), ep(1, 2, '2022-02-18', 'Half Loop'), ep(2, 1, '2025-01-17', 'Hello'), ep(2, 2, '2099-01-01', 'Later')] };
+const OTHER = { id: 'tt3000002', name: 'Sherlock', releaseInfo: '2010', genres: ['Crime'], poster: 'https://images.metahub.space/poster/small/tt3000002/img' };
 const svg = id => `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="hsl(${id % 14 * 26} 55% 35%)"/><circle cx="130" cy="120" r="70" fill="hsl(${id % 14 * 26 + 50} 70% 60%)"/></svg>`;
 async function open({ saved = [], online = true, ctx, sync } = {}) {
   ctx ??= await browser.newContext({ ...devices['iPhone 15'], serviceWorkers: 'block', reducedMotion: 'reduce' });
@@ -37,7 +38,7 @@ async function open({ saved = [], online = true, ctx, sync } = {}) {
     if (u.hostname === 'images.metahub.space') return r.fulfill({ contentType: 'image/svg+xml', headers, body: svg(+u.pathname.match(/tt(\d+)/)[1]) });
     if (u.hostname === 'v3-cinemeta.strem.io') {
       const p = decodeURIComponent(u.pathname); page.asked.push(p);
-      if (p.includes('/series/')) return r.fulfill({ headers, json: p.includes('/meta/') ? { meta: SHOW } : { metas: [{ ...SHOW, videos: undefined }] } });
+      if (p.includes('/series/')) return r.fulfill({ headers, json: p.includes('/meta/') ? { meta: SHOW } : { metas: p.includes('genre=Crime') ? (p.includes('skip') ? [] : [OTHER]) : [{ ...SHOW, videos: undefined }, OTHER] } });
       const one = p.match(/meta\/movie\/(tt\d+)/), q = p.match(/search=(.*)\.json/), g = p.match(/genre=([A-Z][\w-]+)(?:&skip=(\d+))?/);
       const list = q ? LIB.filter(f => f.name.toLowerCase().includes(q[1].toLowerCase())).map(({ id, name, releaseInfo, poster }) => ({ id, name, releaseInfo, poster })) : g ? (g[2] ? [] : LIB.filter(f => f.genres.includes(g[1]))) : LIB;
       return r.fulfill({ headers, json: one ? { meta: LIB.find(f => f.id === one[1]) } : { metas: list } });
@@ -146,8 +147,8 @@ test('discover, genres, similar films, numbers, sorting', async () => {
   assert.match(await p.innerText('#statsBtn'), /2 hours/); await p.click('#statsBtn'); await p.waitForSelector('.nums'); await p.keyboard.press('Escape');
   await p.click('#sort'); await p.click('.menu button:has-text("A to Z")'); assert.match(await p.innerText('#todo'), /^Her[\s\S]*Up/);
   await p.click('[data-tab=discover]'); await p.waitForSelector('.shelf h2:has-text("Because of what you like")');
-  await p.click('#genres .chip:has-text("Horror")'); await p.waitForSelector('#genreGrid .card'); assert.ok(await p.locator('#genreGrid .card').count() >= 4);
-  await p.click('#genreGrid .tile >> nth=0'); await p.waitForSelector('.detail .shelf .card'); await p.keyboard.press('Escape');
+  await p.click('#filmGenres .chip:has-text("Horror")'); await p.waitForSelector('#filmGrid .card'); assert.ok(await p.locator('#filmGrid .card').count() >= 4);
+  await p.click('#filmGrid .tile >> nth=0'); await p.waitForSelector('.detail .shelf .card'); await p.keyboard.press('Escape');
   await p.click('[data-tab=seen]'); await p.click('#statsCard'); assert.match(await p.innerText('.nums'), /1\s*movie\s*2\s*hours\s*4\.0/i); assert.equal(await p.locator('.bars').count(), 0); await p.click('.sheet .chip:has-text("2026")'); assert.match(await p.innerText('.nums'), /1\s*movie/); assert.equal(await p.locator('.bars').count(), 1);
   const behind = async (from, title) => { await p.click(from); const s = p.locator('.sheet').last(); assert.match(await s.locator('h2').innerText(), title); assert.match(await s.innerText(), /Heat/); assert.doesNotMatch(await s.innerText(), /Alien/); await p.keyboard.press('Escape'); await until(async () => await p.locator('.sheet').count() === 1, 'list closed'); };
   await behind('.bars button:not(:disabled)', /December 2026/); await behind('.nums button >> nth=0', /Watched, 2026/); await behind('.nums button >> nth=1', /Longest/); await behind('.nums button >> nth=2', /stars/);
@@ -216,6 +217,17 @@ test('series: add, tick episodes, catch up, back up', async () => {
   await p.click('[data-tab=series]'); await p.click('.show .tile'); await p.click('.sheet .danger'); await p.waitForSelector('#noShows:visible');
   await p.click('[data-tab=list]'); await p.click('#settings'); const ask = p.waitForEvent('filechooser'); await p.click('.line:has-text("Bring back")'); await (await ask).setFiles({ name: 'b.json', mimeType: 'application/json', buffer: fs.readFileSync(file) });
   await p.click('[data-tab=series]'); await p.waitForSelector('#shows:has-text("New episodes coming")');
+  await p.done();
+});
+test('series have their own Discover', async () => {
+  const p = await open({ saved: [old('Heat', 1)] });
+  await p.click('[data-tab=series]'); assert.equal(await p.locator('#seriesFind:visible').count(), 0);
+  await p.click('#showBrowse'); await p.waitForSelector('#showRows h2:has-text("New series")'); assert.match(await p.innerText('#showRows'), /Popular now[\s\S]*Loved by everyone/);
+  await p.click('#showGenres .chip:has-text("Crime")'); await p.waitForSelector('#showGrid .card'); assert.equal(await p.locator('#showGrid .card').count(), 1);
+  await p.click('#showGrid .quick'); await p.waitForSelector('#showGrid .quick.in'); await p.click('#showGenres .chip:has-text("Crime")'); await p.waitForSelector('#showRows:visible');
+  await p.click('#halves button:has-text("My series")'); await p.waitForSelector('.show:has-text("Sherlock")');
+  await p.click('#halves button:has-text("Discover")'); await p.click('[data-tab=list]'); await p.click('[data-tab=series]'); assert.equal(await p.locator('#seriesFind:visible').count(), 1);
+  await p.click('[data-tab=discover]'); await p.waitForSelector('#filmRows h2:has-text("New movies")'); assert.equal((await p.db()).length, 1);
   await p.done();
 });
 test('without internet the list opens and movies can still be added', async () => {
