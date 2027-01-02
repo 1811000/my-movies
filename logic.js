@@ -57,7 +57,7 @@ export function progress(show, now = Date.now()) {
 export function readShows(text) {
   const d = JSON.parse(text);
   return (Array.isArray(d?.series) ? d.series : []).filter(x => x && /^tt\d+$/.test(x.id) && typeof x.title === 'string' && x.title).map(x => ({
-    id: x.id, title: x.title.slice(0, 200), added: x.added > 0 ? x.added : Date.now(), poster: https(x.poster), info: null,
+    id: x.id, title: x.title.slice(0, 200), added: x.added > 0 ? x.added : Date.now(), ...(x.pin > 0 && { pin: x.pin }), poster: https(x.poster), info: null,
     done: Object.fromEntries(Object.entries(x.done || {}).filter(([k, t]) => /^\d+-\d+$/.test(k) && Number.isFinite(t) && t > 0))
   }));
 }

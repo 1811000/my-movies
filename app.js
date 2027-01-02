@@ -287,6 +287,13 @@ async function removeMovie(id) {
   if (await guard(() => put({ id, deleted: true }))) toast('Removed ' + m.title, () => put(m));
 }
 const pin = id => { tick(); return guard(() => extra(id, { pin: Date.now() })).then(ok => ok && toast(byId(id).title + ' is up next')); };
+// Everything that could be up next, the one that is now first. A tap puts another there.
+function chooseNext(all, choose) {
+  tick();
+  openSheet('What’s up next?', (box, close) => box.append(...all.map((x, i) => el('div', { class: 'hit', style: 'padding-inline:0' },
+    el('button', { class: 'tile', 'aria-current': String(!i), onclick: () => { close(); if (i) choose(x.id); } }, picture(x.pic, x.title), el('span', { style: 'flex:1' }, el('b', { text: x.title }), el('span', { class: 'sub', text: i ? x.line : 'Up next now' })), i ? '' : icon('check'))))));
+}
+const pinShow = id => { tick(); return guard(() => changeShow(id, x => x && { ...x, pin: Date.now() })).then(ok => ok && toast(byShow(id).title + ' is up next')); };
 async function share(v) {
   const text = v.title + (v.year ? ' (' + v.year + ')' : ''), url = v.imdb ? 'https://www.imdb.com/title/' + v.imdb + '/' : undefined;
   try {
@@ -419,7 +426,8 @@ function render() {
     $('heroTitle').textContent = upNext.title;
     $('heroOpen').setAttribute('aria-label', 'Open ' + upNext.title);
     $('heroMeta').textContent = [f?.year, length(f?.mins), f?.genres[0]].filter(Boolean).join(' · ');
-    $('heroPick').hidden = todo.length < 2;
+    $('heroPick').hidden = $('heroSwap').hidden = todo.length < 2;
+    $('heroNext').hidden = todo.length > 1;
   } else {
     $('emptyHead').textContent = soon.length ? 'What do you want to watch now?' : seen.length ? 'All watched. What’s next?' : 'What do you want to watch?';
     $('emptyText').textContent = seen.length ? 'Find something new, or look through Discover.' : 'Save every movie someone mentions, then let the app pick one for tonight.';
@@ -719,7 +727,7 @@ async function markMany(f, list, on, what) {
 // Press and hold on a series.
 function showMenu(id, pic) {
   const x = byShow(id), p = progress(x), aired = (x.info?.eps || []).filter(v => v.at && v.at <= Date.now());
-  openMenu(pic, [...(p.next ? [{ label: 'Watched ' + epName(p.next), icon: 'check', run: () => tickEpisode(id, p.next) }, { label: 'Season ' + p.next.s + ' watched', icon: 'check', run: () => markMany(x.info, aired.filter(v => v.s === p.next.s), true, 'Season ' + p.next.s) }, { label: 'Whole series watched', icon: 'seen', run: () => markMany(x.info, aired, true, 'Whole series') }] : []),
+  openMenu(pic, [...(p.next ? [{ label: 'Watched ' + epName(p.next), icon: 'check', run: () => tickEpisode(id, p.next) }, { label: 'Season ' + p.next.s + ' watched', icon: 'check', run: () => markMany(x.info, aired.filter(v => v.s === p.next.s), true, 'Season ' + p.next.s) }, { label: 'Whole series watched', icon: 'seen', run: () => markMany(x.info, aired, true, 'Whole series') }, { label: 'Watch next', icon: 'pin', run: () => pinShow(id) }] : []),
     { label: 'Remove', icon: 'trash', danger: true, run: () => removeShow(id) }], true);
 }
 const airs = t => { const n = daysTo(isoDay(t)); return n <= 0 ? 'Today' : n === 1 ? 'Tomorrow' : n < 60 ? 'In ' + n + ' days' : day(t); };
@@ -751,14 +759,17 @@ function fillShowTile(n, x) {
   if (p.next) { go.replaceChildren(...(n.big ? [icon('check'), 'Watched ' + epName(p.next)] : [el('span', {}, icon('check'))])); go.setAttribute('aria-label', 'Mark ' + x.title + ' ' + epName(p.next) + ' watched'); go.onclick = () => tickEpisode(x.id, p.next); }
 }
 function drawShows() {
-  const last = x => Math.max(x.added, ...Object.values(x.done)), all = shows.map(x => [x, progress(x)]), of = kind => all.filter(a => a[1].kind === kind).map(a => a[0]);
+  const last = x => Math.max(x.added, x.pin || 0, ...Object.values(x.done)), all = shows.map(x => [x, progress(x)]), of = kind => all.filter(a => a[1].kind === kind).map(a => a[0]);
   const sets = [['watch', 'Watch next', of('watch').sort((a, b) => last(b) - last(a))], ['wait', 'New episodes coming', of('wait').sort((a, b) => (progress(a).soon?.at || 1e15) - (progress(b).soon?.at || 1e15))], ['done', 'Finished', of('done').sort((a, b) => last(b) - last(a))]].filter(s => s[2].length);
   // The series watched last is the big picture; the others to watch follow in a row under it.
-  const [now, ...others] = sets[0]?.[0] === 'watch' ? sets.shift()[2] : [];
+  const choice = sets[0]?.[0] === 'watch' ? sets.shift()[2] : [], [now, ...others] = choice;
   if (others.length) sets.unshift(['watch', 'Watch next', others]);
   if (now) sets.unshift(['hero', '', [now]]);
   keyed($('shows'), sets, s => s[0], s => el('section', { class: 'set ' + s[0] }, s[1] ? el('div', { class: 'month' }, el('h2', { text: s[1] }), el('span')) : '', el('div', { class: 'set-in' })),
-    (n, s) => { if (s[1]) n.querySelector('.month span').textContent = s[2].length; keyed(n.lastChild, s[2], x => x.id, () => showTile(s[0] === 'hero' || s[0] === 'watch', s[0] === 'hero'), fillShowTile); });
+    (n, s) => { if (s[1]) n.querySelector('.month span').textContent = s[2].length; keyed(n.lastChild, s[2], x => x.id, () => showTile(s[0] === 'hero' || s[0] === 'watch', s[0] === 'hero'), fillShowTile);
+      if (s[0] !== 'hero') return;
+      const tile = n.lastChild.firstChild, swap = tile.querySelector('.swap') || tile.appendChild(el('button', { class: 'swap', 'aria-label': 'Change what’s up next' }, 'Change', icon('swap')));
+      swap.hidden = !others.length; swap.onclick = () => chooseNext(choice.map(x => ({ id: x.id, title: x.title, pic: x.info?.poster || x.poster, line: showLine(x) })), pinShow); });
   $('noShows').hidden = shows.length > 0;
   const eps = all.reduce((n, a) => n + a[1].count, 0), hours = Math.round(all.reduce((n, a) => n + a[1].count * (a[0].info?.mins || 0), 0) / 60);
   $('showTotal').hidden = !eps;
@@ -1559,6 +1570,7 @@ $('emptyRestore').onclick = () => restore();
 $('heroOpen').onclick = () => openMovie({ id: upNext.id }, $('heroOpen'));
 hold($('heroOpen'), () => movieMenu({ id: upNext.id }, $('heroOpen')));
 $('heroDone').onclick = () => askWatched(upNext.id);
+$('heroSwap').onclick = () => chooseNext(arrange(movies.filter(m => !m.watchedAt && !wait(m.info))).map(m => ({ id: m.id, title: m.title, pic: m.photo || m.info?.poster || m.poster, line: [m.info?.year, length(m.info?.mins), m.info?.genres[0]].filter(Boolean).join(' · ') })), pin);
 $('heroPick').onclick = () => { tick(); openPick(); };
 $('sort').onclick = () => openMenu($('sort'), Object.entries(SORTS).map(([k, label]) => ({ label, on: (prefs.sort || 'added') === k, icon: 'sort', run: () => { prefs.sort = k; keep(); render(); } })));
 
