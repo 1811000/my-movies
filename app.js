@@ -1332,7 +1332,8 @@ function openPick() {
       for (const i of imgs) i.loading = 'eager';
       await Promise.race([Promise.all(imgs.map(i => i.decode().catch(() => {}))), new Promise(ok => setTimeout(ok, calm.matches ? 0 : 900))]);
       if (mine !== run || !row.isConnected) return;
-      const step = pics[1].offsetLeft - pics[0].offsetLeft, at = i => `translateX(${((pics.length - 1) / 2 - i) * step}px)`;
+      // Measured where they really are, as browsers lay out a row wider than the screen in their own ways.
+      const mid = n => { const r = n.getBoundingClientRect(); return r.left + r.width / 2; }, at = i => `translateX(${mid(stage) - mid(pics[i])}px)`;
       const a = move(row, [{ transform: at(1) }, { transform: at(13) }], 2100, 'cubic-bezier(.12,.75,.16,1)');
       a.onfinish = () => {
         if (mine !== run) return;

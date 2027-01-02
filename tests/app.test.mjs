@@ -220,8 +220,8 @@ test('what is up next can be changed, for movies and series', async () => {
 });
 test('the spin stops with its pick in the middle, and never on the same film twice in a row', async () => {
   const ctx = await browser.newContext({ ...devices['iPhone 15'], serviceWorkers: 'block' });
-  const p = await open({ ctx, saved: [old('Heat', 1, { added: Date.now() }), old('Up', 2, { added: Date.now() }), old('Her', 3, { added: Date.now() })] });
-  await until(async () => (await p.db()).every(m => m.info), 'details'); await p.click('#heroPick');
+  const p = await open({ ctx, saved: [old('Heat', 1, { added: Date.now() }), old('Up', 2, { added: Date.now() }), old('A film with a name that is very long indeed, longer than its poster', 3, { added: Date.now() })] });
+  await until(async () => (await p.db()).every(m => m.info || m.tried), 'details'); await p.click('#heroPick');
   const won = async () => { await p.waitForSelector('.won b'); await p.waitForTimeout(500); return p.evaluate(() => { const s = document.querySelector('.spin').getBoundingClientRect(), n = document.querySelectorAll('.spin-row .pic')[13], b = n.getBoundingClientRect(); return { title: document.querySelector('.won b').textContent, same: n.textContent, off: Math.abs(b.left + b.width / 2 - s.left - s.width / 2), shape: b.width / b.height }; }); };
   let last = '';
   for (let i = 0; i < 3; i++) { const w = await won(); assert.equal(w.title, w.same); assert.notEqual(w.title, last); assert.ok(w.off < 3, 'centred: ' + w.off); assert.ok(Math.abs(w.shape - 2 / 3) < .02, 'shape ' + w.shape); last = w.title; await p.click('.acts .btn:has-text("Spin again")'); await p.waitForTimeout(i ? 50 : 300); }
