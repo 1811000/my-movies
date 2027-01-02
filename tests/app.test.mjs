@@ -22,6 +22,10 @@ const LIB = ['Heat', 'Inception', 'Amélie', 'Dune', 'Up', 'Parasite', 'Alien', 
   const id = 'tt' + (1000001 + i);
   return { id, name, releaseInfo: String(1990 + i), poster: `https://images.metahub.space/poster/small/${id}/img`, background: `https://images.metahub.space/background/medium/${id}/img`, description: 'A story about ' + name + '. '.repeat(3), runtime: 90 + i * 7 + ' min', genres: [G[i % 5], G[(i + 2) % 5]], imdbRating: '8.1', cast: ['One Actor', 'Two Actor'], director: ['Dir ' + i % 3], trailerStreams: [{ ytId: 'abcdefghi' + i }] };
 });
+const SOON = { id: 'tt2000001', name: 'Shrek 5', releaseInfo: '2099', released: '2099-06-30T00:00:00.000Z', poster: 'https://images.metahub.space/poster/small/tt2000001/img', runtime: '100 min', genres: ['Comedy'], description: 'Swamp.' };
+LIB.push(SOON);
+const ep = (season, episode, released, name) => ({ season, episode, released, name });
+const SHOW = { id: 'tt3000001', name: 'Severance', releaseInfo: '2022–', status: 'Continuing', runtime: '50 min', genres: ['Drama'], poster: 'https://images.metahub.space/poster/small/tt3000001/img', videos: [ep(0, 1, '2022-01-01', 'Special'), ep(1, 1, '2022-02-18', 'Good News'), ep(1, 2, '2022-02-18', 'Half Loop'), ep(2, 1, '2025-01-17', 'Hello'), ep(2, 2, '2099-01-01', 'Later')] };
 const svg = id => `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="hsl(${id % 14 * 26} 55% 35%)"/><circle cx="130" cy="120" r="70" fill="hsl(${id % 14 * 26 + 50} 70% 60%)"/></svg>`;
 async function open({ saved = [], online = true, ctx, sync } = {}) {
   ctx ??= await browser.newContext({ ...devices['iPhone 15'], serviceWorkers: 'block', reducedMotion: 'reduce' });
@@ -33,6 +37,7 @@ async function open({ saved = [], online = true, ctx, sync } = {}) {
     if (u.hostname === 'images.metahub.space') return r.fulfill({ contentType: 'image/svg+xml', headers, body: svg(+u.pathname.match(/tt(\d+)/)[1]) });
     if (u.hostname === 'v3-cinemeta.strem.io') {
       const p = decodeURIComponent(u.pathname); page.asked.push(p);
+      if (p.includes('/series/')) return r.fulfill({ headers, json: p.includes('/meta/') ? { meta: SHOW } : { metas: [{ ...SHOW, videos: undefined }] } });
       const one = p.match(/meta\/movie\/(tt\d+)/), q = p.match(/search=(.*)\.json/), g = p.match(/genre=([A-Z][\w-]+)(?:&skip=(\d+))?/);
       const list = q ? LIB.filter(f => f.name.toLowerCase().includes(q[1].toLowerCase())).map(({ id, name, releaseInfo, poster }) => ({ id, name, releaseInfo, poster })) : g ? (g[2] ? [] : LIB.filter(f => f.genres.includes(g[1]))) : LIB;
       return r.fulfill({ headers, json: one ? { meta: LIB.find(f => f.id === one[1]) } : { metas: list } });
@@ -178,6 +183,27 @@ test('a yearly goal and the card to share', async () => {
   await p.reload(); await p.click('[data-tab=seen]'); assert.match(await p.innerText('#goalCard'), /1 of 40 movies/);
   await p.click('#statsCard'); await p.click('.sheet .btn.wide'); await p.waitForSelector('.year-card[src^="data:image/png"]');
   const got = p.waitForEvent('download'); await p.locator('.sheet').last().locator('.btn:has-text("Share")').click(); assert.match((await got).suggestedFilename(), /^popcorn-.*png$/);
+  await p.done();
+});
+test('coming soon waits in its own row with a countdown', async () => {
+  const p = await open({ saved: [old('Heat', 1), old('Shrek 5', 2)] });
+  await p.waitForSelector('#soonBox:visible'); assert.match(await p.innerText('#soonBox'), /Coming soon[\s\S]*Shrek 5[\s\S]*In \d+ days/);
+  assert.equal(await p.innerText('#heroTitle'), 'Heat'); assert.equal(await p.locator('#heroPick:visible').count(), 0);
+  await p.click('#soon .tile'); await p.waitForSelector('.days'); assert.match(await p.innerText('.detail'), /Jun 30, 2099/);
+  await p.done();
+});
+test('series: add, tick episodes, catch up, back up', async () => {
+  const p = await open({ saved: [old('Heat', 1)] });
+  await p.click('[data-tab=series]'); await p.click('#showAdd'); await p.keyboard.type('sev'); await p.waitForSelector('.find .hit:has-text("Severance")'); await p.click('.find .hit .quick'); await p.click('.find-top .text-btn');
+  await p.waitForSelector('.show:has-text("S1 E1 · Good News")'); await p.click('.show .quick'); await p.waitForSelector('.show:has-text("S1 E2 · Half Loop")');
+  await p.click('.show .tile'); await p.click('.sheet .chip:has-text("Season 2")'); await p.click('.ep:has-text("Hello")'); await p.click('#undo:has-text("Yes")');
+  await p.waitForSelector('.sheet:has-text("3 of 3")'); assert.equal(await p.locator('.ep:has-text("Later")').isDisabled(), true); assert.equal(await p.locator('.ep:has-text("Special")').count(), 0);
+  await p.keyboard.press('Escape'); await p.waitForSelector('#shows:has-text("New episodes coming")'); assert.match(await p.innerText('#showTotal'), /3 episodes watched, 3 hours/);
+  await p.click('[data-tab=list]'); assert.equal((await p.db()).length, 1, 'series never mix with movies');
+  await p.click('#settings'); const got = p.waitForEvent('download'); await p.click('.line:has-text("Save a backup")'); const file = await (await got).path(); await p.keyboard.press('Escape');
+  await p.click('[data-tab=series]'); await p.click('.show .tile'); await p.click('.sheet .danger'); await p.waitForSelector('#noShows:visible');
+  await p.click('[data-tab=list]'); await p.click('#settings'); const ask = p.waitForEvent('filechooser'); await p.click('.line:has-text("Bring back")'); await (await ask).setFiles({ name: 'b.json', mimeType: 'application/json', buffer: fs.readFileSync(file) });
+  await p.click('[data-tab=series]'); await p.waitForSelector('#shows:has-text("New episodes coming")');
   await p.done();
 });
 test('without internet the list opens and movies can still be added', async () => {
