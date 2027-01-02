@@ -181,3 +181,27 @@ export function inOrder(film, parts, next) {
   const first = later.find(f => f.id === next) || later[0];
   return [...first ? [first] : [], ...parts.filter(f => !later.includes(f)).sort(by), ...later.filter(f => f !== first)];
 }
+
+/* Everything one person made. `rows` is Wikidata's answer. Series, episodes, shorts, games, shows and music videos are left out. */
+const NOT_FILMS = new Set('Q5398426 Q1259759 Q24862 Q17517379 Q21191270 Q1983062 Q653916 Q1261214 Q15416 Q3464665 Q7889 Q117467246 Q581714 Q63952888 Q526877 Q193977 Q21664088 Q1366112 Q7725310 Q21188110 Q18224480'.split(' '));
+export function works(rows, now = new Date()) {
+  const all = new Map();
+  for (const b of rows) {
+    const id = b.i?.value, name = b.name?.value, kinds = (b.kinds?.value || '').split(' '), day = /^\d{4}-\d\d-\d\d/.test(b.day?.value || '') ? b.day.value.slice(0, 10) : '', known = +b.links?.value || 0;
+    if (!/^tt\d+$/.test(id) || !name || !known || kinds.some(k => NOT_FILMS.has(k))) continue;
+    // Somebody filmed as themselves is not a role, so documentaries only count for who made them.
+    const roles = (b.roles?.value || '').split(' ');
+    if (kinds.includes('Q93204') && !roles.includes('d')) continue;
+    if (all.has(id)) continue;
+    const n = day ? daysTo(day, now) : 1;
+    all.set(id, { id, name: name.slice(0, 200), year: day.slice(0, 4), out: day, known, later: n > 0 });
+  }
+  return [...all.values()].sort((a, b) => b.known - a.known);
+}
+// The name of a collection: what its titles share, or else the title of its first film.
+export function setName(list) {
+  const own = list.map(f => stem(f.name)), most = own.find(s => own.filter(x => x === s).length > 1), f = list.find(x => stem(x.name) === most) || list[0], short = f.name.split(/:| [-–—] /)[0];
+  return most ? short.replace(/,?\s+(?:(?:part|chapter|vol\.?|volume)\s+)?(?:\d{1,2}|[IVX]+|one|two|three|four|five|six)$/i, '') : f.name;
+}
+// A collection in the order its films came out. Those without a day yet are last.
+export const byDay = list => [...list].sort((a, b) => (planned(a) ? '9999' : a.out || a.year + '-99').localeCompare(planned(b) ? '9999' : b.out || b.year + '-99'));

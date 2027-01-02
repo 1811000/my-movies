@@ -21,6 +21,8 @@ Series live apart, in IndexedDB `popcorn-series`, store `series`: `{ id, title, 
 
 Movie details and posters come from Cinemeta (Stremio's public library, no key). Photos for movies it doesn't know come from the shared `dailyjoy-push` Worker (`/photo`).
 
+People and collections: tapping a name on a movie page asks Wikidata for everything that person made; collections come from the series a watched film belongs to there, and their films from `findParts`. Both are kept on the phone for a week.
+
 Themes: one `[data-theme=…]` line of colours at the top of `app.css` and one name in `THEMES` in `app.js`. Use the colour names, never a fixed colour, except for text on pictures.
 
 Tests: `node --test tests/logic.test.mjs tests/app.test.mjs sync/worker.test.mjs` (the app tests need Playwright).

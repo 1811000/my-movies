@@ -1,7 +1,7 @@
 // Opens the app at once from the saved copy, with or without internet, and keeps posters that were seen.
 // Raise VERSION with every change, so phones fetch the new files. Movies are not kept here: they live in IndexedDB.
 // Other apps share this address, so only caches starting with my-movies are touched.
-const VERSION = 'my-movies-v25', PICTURES = 'my-movies-pictures', DATA = 'my-movies-data', MAX = 400;
+const VERSION = 'my-movies-v26', PICTURES = 'my-movies-pictures', DATA = 'my-movies-data', MAX = 400;
 const FILES = ['./', 'app.css', 'app.js', 'logic.js', 'coming.json', 'manifest.webmanifest', 'popcorn-180.png', 'popcorn-192.png', 'popcorn-512.png'];
 
 // All files or none: a half-downloaded version is never used.
