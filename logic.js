@@ -205,3 +205,62 @@ export function setName(list) {
 }
 // A collection in the order its films came out. Those without a day yet are last.
 export const byDay = list => [...list].sort((a, b) => (planned(a) ? '9999' : a.out || a.year + '-99').localeCompare(planned(b) ? '9999' : b.out || b.year + '-99'));
+
+/* The story of a year: one page for each thing worth telling. Pages with nothing to say are left out. Year 0 is all time. */
+export function storyPages(movies, year) {
+  const all = watched(movies, year), s = stats(movies, year), pages = [{ kind: 'start', all: [...all].sort((a, b) => (b.extra?.rating || 0) - (a.extra?.rating || 0)) }];
+  if (!all.length) return [];
+  pages.push({ kind: 'time', total: s.total, hours: s.hours });
+  if (s.genres.length) pages.push({ kind: 'genre', genres: s.genres.slice(0, 4) });
+  const most = Math.max(...s.months);
+  if (year && s.months.filter(Boolean).length > 1) pages.push({ kind: 'months', months: s.months, best: s.months.indexOf(most), most });
+  // Someone seen once is no news. An actor comes before a director.
+  const who = (key, role) => { const [name, n] = count(all.flatMap(m => m.info?.[key] || []))[0] || []; return n > 1 ? { kind: 'person', role, name, films: all.filter(m => m.info?.[key]?.includes(name)) } : null; }, person = who('cast', 'actor') || who('director', 'director');
+  if (person) pages.push(person);
+  const long = all.filter(m => m.info?.mins).sort((a, b) => b.info.mins - a.info.mins);
+  if (long.length > 1) pages.push({ kind: 'longest', film: long[0] });
+  const again = all.map(m => [views(m).filter(t => inYear(t, year)).length, m]).sort((a, b) => b[0] - a[0])[0];
+  if (again[0] > 1) pages.push({ kind: 'again', film: again[1], times: again[0] });
+  const best = all.filter(m => m.extra?.rating >= 3.5).sort((a, b) => b.extra.rating - a.extra.rating).slice(0, 3);
+  if (best.length) pages.push({ kind: 'best', films: best });
+  return [...pages, { kind: 'end' }];
+}
+// The year to look back on: this one in December, the last one in January. Otherwise none.
+export const lookBack = (now = new Date()) => now.getMonth() === 11 ? now.getFullYear() : now.getMonth() === 0 ? now.getFullYear() - 1 : 0;
+
+/* The diary: months with movies in them, the latest first. `days` holds the movies of each day, an array for day 1, 2, 3… */
+export function diary(movies) {
+  const all = new Map();
+  for (const m of movies) for (const t of new Set(views(m).filter(dated))) {
+    const d = new Date(t), k = d.getFullYear() * 12 + d.getMonth();
+    if (!all.has(k)) all.set(k, { year: d.getFullYear(), month: d.getMonth(), days: Array.from({ length: new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() }, () => []), total: 0, mins: 0 });
+    const x = all.get(k), day = x.days[d.getDate() - 1];
+    x.total++; x.mins += m.info?.mins || 0;
+    if (!day.includes(m)) day.push(m);
+  }
+  return [...all].sort((a, b) => b[0] - a[0]).map(x => x[1]);
+}
+
+/* The battle. `b.score` maps a movie's key to [points, fights]; `b.met` lists the latest pairs. Points start from the stars it has. */
+export const fighter = m => m.extra?.imdb || m.id;
+const points = (m, b) => b.score?.[fighter(m)]?.[0] ?? 1000 + ((m.extra?.rating || 3) - 3) * 80, fights = (m, b) => b.score?.[fighter(m)]?.[1] || 0;
+const pairKey = (x, y) => [fighter(x), fighter(y)].sort().join('|');
+// The movie that fought least, against one about as good that it hasn't met lately.
+export function nextPair(movies, b, rand = Math.random) {
+  if (movies.length < 2) return null;
+  const order = list => list.map(([n, m]) => [n + rand() * 30, m]).sort((x, y) => x[0] - y[0])[0][1];
+  const one = order(movies.map(m => [fights(m, b) * 200 - points(m, b) / 4, m]));
+  const two = order(movies.filter(m => m !== one).map(m => [Math.abs(points(m, b) - points(one, b)) + fights(m, b) * 25 + (b.met?.includes(pairKey(one, m)) ? 5000 : 0), m]));
+  return rand() < .5 ? [one, two] : [two, one];
+}
+// `won` is 1 when the first movie is better, 0 when the second is, .5 when it's too close to call.
+export function fight(b, x, y, won) {
+  const px = points(x, b), py = points(y, b), step = 64 * (won - 1 / (1 + 10 ** ((py - px) / 400))), key = pairKey(x, y);
+  return { score: { ...b.score, [fighter(x)]: [Math.round(px + step), fights(x, b) + 1], [fighter(y)]: [Math.round(py - step), fights(y, b) + 1] }, met: [...(b.met || []).filter(k => k !== key), key].slice(-200) };
+}
+export const ranking = (movies, b) => movies.filter(m => fights(m, b)).sort((x, y) => points(y, b) - points(x, b) || fights(y, b) - fights(x, b));
+export function readBattle(b) {
+  if (!b || typeof b.score !== 'object' || !b.score) return null;
+  const score = Object.fromEntries(Object.entries(b.score).filter(([k, v]) => /^[\w-]{1,64}$/.test(k) && Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && v[1] > 0).slice(0, 5000));
+  return Object.keys(score).length ? { score, met: Array.isArray(b.met) ? b.met.filter(k => typeof k === 'string').slice(-200) : [] } : null;
+}

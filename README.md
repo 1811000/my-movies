@@ -15,7 +15,7 @@ A movie list for the iPhone Home Screen: https://1811000.github.io/my-movies/ (G
 | `sw.js` | opens offline, keeps posters already seen |
 | `sync/` | the Cloudflare Worker `my-movies-sync`. Merging does not deploy it |
 
-**Storage, never rename:** IndexedDB `my-movies`, store `movies`: `{ id, title, watchedAt, photo, added, extra: { imdb, rating, note, pin, seen }, info, dirty }`. `watchedAt: 1` means watched on an unknown day. `seen` lists earlier times it was watched. `info` is a copy of the film's details and is not synced; `_sync` holds the sync code. `localStorage` `my-movies.prefs` holds the theme, sorting, recent searches, the year shown in the stats and the yearly goal.
+**Storage, never rename:** IndexedDB `my-movies`, store `movies`: `{ id, title, watchedAt, photo, added, extra: { imdb, rating, note, pin, seen }, info, dirty }`. `watchedAt: 1` means watched on an unknown day. `seen` lists earlier times it was watched. `info` is a copy of the film's details and is not synced; `_sync` holds the sync code. `localStorage` `my-movies.prefs` holds the theme, sorting, recent searches, the year shown in the stats, the yearly goal and the movie battle's points (`battle`, also in the backup, not synced).
 
 Series live apart, in IndexedDB `popcorn-series`, store `series`: `{ id, title, poster, added, info, at, done: { "season-episode": time } }`. They are in the backup but not in syncing: an older sync server would turn them into movies.
 

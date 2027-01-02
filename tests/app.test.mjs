@@ -208,6 +208,35 @@ test('a yearly goal and the card to share', async () => {
   const got = p.waitForEvent('download'); await p.locator('.sheet').last().locator('.btn:has-text("Share")').click(); assert.match((await got).suggestedFilename(), /^popcorn-.*png$/);
   await p.done();
 });
+test('the year in review turns with a tap, says what is true, and closes', async () => {
+  const at = (m, d) => new Date(2026, m, d, 12).getTime(), p = await open({ saved: [old('Heat', 1, { watchedAt: at(2, 1), extra: { rating: 5 } }), old('Up', 2, { watchedAt: at(2, 9), extra: { rating: 4, seen: [at(1, 2)] } }), old('Her', 3, { watchedAt: at(6, 1) }), old('Dune', 4, { watchedAt: Date.now() })] });
+  await until(async () => (await p.db()).every(m => m.info), 'details');
+  await p.click('[data-tab=seen]'); assert.equal(await p.locator('#lookBack:visible').count(), 0); await p.goto(url + '?review'); await p.waitForSelector('#search:enabled');
+  await p.click('[data-tab=seen]'); await p.click('#statsCard'); await p.click('.sheet .chip:has-text("2026")'); await p.click('.sheet .btn:has-text("Your 2026 in movies")');
+  const text = async () => (await p.innerText('.rw-page')).replace(/\s+/g, ' ').trim(), box = await p.locator('.rewind').boundingBox(), tap = x => p.mouse.click(box.x + box.width * x, box.y + box.height / 2), kind = k => p.waitForSelector('.rw-page.' + k);
+  assert.match(await text(), /Your 2026 in movies/); await tap(.8); await kind('time'); assert.match(await text(), /4 movies/); await tap(.8); await kind('genre'); await tap(.1); await kind('time'); await tap(.8); await tap(.8);
+  await kind('months'); assert.match(await text(), /busiest month March 2 movies/); await tap(.8); await kind('person'); assert.match(await text(), /One Actor in 3 movies/); await tap(.8); await kind('longest'); await tap(.8); await kind('again'); assert.match(await text(), /Up Watched twice in 2026/);
+  await tap(.8); await kind('best'); assert.match(await text(), /Heat 5 ★.*Up 4 ★/); await tap(.8); await kind('end'); await p.waitForSelector('.rw-page .btn:enabled'); await tap(.8); await kind('end');
+  await p.click('.rewind [aria-label=Close]'); await p.waitForSelector('.rewind', { state: 'detached' }); await p.waitForSelector('.sheet');
+  await p.done();
+});
+test('the diary shows posters on their days', async () => {
+  const at = d => new Date(2026, 10, d, 12).getTime(), p = await open({ saved: [old('Heat', 1, { watchedAt: at(3), extra: { rating: 5 } }), old('Up', 2, { watchedAt: at(9) }), old('Her', 3, { watchedAt: at(9) }), old('Dune', 4, { watchedAt: 1 })] });
+  await p.click('[data-tab=seen]'); await p.click('#diaryBtn'); await p.waitForSelector('.dy'); assert.match(await p.innerText('.dy'), /November 2026\s+3 movies/); assert.equal(await p.locator('.dy-day').count(), 30); assert.equal(await p.locator('.dy-day.on').count(), 2); assert.match(await p.innerText('.sheet'), /1 movie without a date/);
+  await p.click('.dy-day:has-text("+1")'); await p.waitForSelector('.sheet .hit:has-text("Up")'); assert.equal(await p.locator('.sheet .hit').count(), 2); await p.locator('.sheet [aria-label=Close]').last().click(); await until(async () => await p.locator('.sheet').count() === 1, 'the day closed');
+  await p.click('.dy-day[aria-label*=Heat]'); await p.waitForSelector('.detail');
+  await p.done();
+});
+test('the battle makes a top 10 that stays, with Undo', async () => {
+  const names = ['Heat', 'Up', 'Her', 'Jaws', 'Dune'], p = await open({ saved: names.map((n, i) => old(n, i + 1, { watchedAt: 1e12 + i })) });
+  await p.click('[data-tab=seen]'); await p.click('#battleBtn'); await p.waitForSelector('.bt-card');
+  const on = () => p.locator('.bt-top .steps .on').count(), pick = async () => { const n = await p.$$eval('.bt-card > b', x => x.map(b => b.textContent)); await p.locator('.bt-card').nth(names.indexOf(n[0]) < names.indexOf(n[1]) ? 0 : 1).click(); };
+  await pick(); await until(async () => await on() === 1, 'one fight'); await p.click('.sheet .text-btn:has-text("Undo")'); await until(async () => await on() === 0, 'taken back');
+  for (let i = 0; i < 10; i++) { await until(async () => await p.locator('.bt-first').count() || await on() === i, 'fight ' + i); await pick(); }
+  await p.waitForSelector('.bt-first'); assert.match(await p.innerText('.bt-first'), /Heat/); assert.equal(await p.locator('.sheet .hit').count(), 4);
+  await p.reload(); await p.click('[data-tab=seen]'); await p.waitForSelector('#battleBtn:has-text("Number 1: Heat")'); await p.click('#battleBtn'); await p.click('.sheet .text-btn:has-text("Start over")'); await p.waitForSelector('.bt-card'); await p.click('#undo'); await p.waitForSelector('.bt-first:has-text("Heat")');
+  await p.done();
+});
 test('coming soon waits in its own row with a countdown', async () => {
   const p = await open({ saved: [old('Heat', 1), old('Shrek 5', 2)] });
   await p.waitForSelector('#soonBox:visible'); assert.match(await p.innerText('#soonBox'), /Coming soon[\s\S]*Shrek 5[\s\S]*In \d+ days/);
@@ -383,10 +412,11 @@ test('two devices share stars and removals; an older server loses nothing here',
 });
 test('backup goes out and comes back', async () => {
   const p = await open({ saved: [old('Heat', 1, { extra: { note: 'hi' } })] });
-  const file = await p.evaluate(() => JSON.stringify({ app: 'my-movies', movies: [{ id: 'x1', title: 'Jaws', added: 5, watchedAt: 9, photo: null, extra: { rating: 5 } }, { id: 'old-1', title: 'Heat', added: 1 }] }));
+  const file = await p.evaluate(() => JSON.stringify({ app: 'my-movies', battle: { score: { x1: [1100, 2] }, met: [] }, movies: [{ id: 'x1', title: 'Jaws', added: 5, watchedAt: 9, photo: null, extra: { rating: 5 } }, { id: 'old-1', title: 'Heat', added: 1 }] }));
   await p.click('#settings'); const ask = p.waitForEvent('filechooser'); await p.click('.line:has-text("Bring back")'); await (await ask).setFiles( { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(file) });
   await until(async () => (await p.db()).some(m => m.title === 'Jaws' && m.extra.rating === 5), 'brought back');
   const heat = (await p.db()).filter(m => m.title === 'Heat'); assert.equal(heat.length, 1); assert.equal(heat[0].extra.note, 'hi');
+  assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('my-movies.prefs')).battle.score), { x1: [1100, 2] });
   await p.done();
 });
 test('a newly added icon starts from a backup', async () => {
