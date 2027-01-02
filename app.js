@@ -1335,6 +1335,8 @@ function openThemes() {
 function openSettings() {
   openSheet('Settings', (box, close) => {
     const row = (ic, label, run, side) => el('button', { class: 'line', onclick: run }, icon(ic), el('span', { text: label }), side || icon('next'));
+    const version = el('p', { class: 'soft', style: 'font-size:13px;margin-top:10px' });
+    globalThis.caches?.keys().then(k => { const v = k.map(x => x.match(/^my-movies-v(\d+)$/)?.[1]).filter(Boolean).sort((a, b) => b - a)[0]; if (v) version.textContent = 'Version ' + v + '. Popcorn updates itself.'; }).catch(() => {});
     const themeSide = el('span', { class: 'soft', text: THEMES[themeNow()] });
     const syncSide = el('span', { class: 'soft', text: '' });
     get(SYNC).then(me => { syncSide.textContent = me ? 'On' : 'Off'; });
@@ -1342,7 +1344,7 @@ function openSettings() {
     box.append(el('div', { class: 'group' }, row('theme', 'Theme', openThemes, themeSide)),
       el('div', { class: 'group' }, row('sync', 'Sync your devices', openSync, syncSide)),
       el('div', { class: 'group' }, row('share', 'Save a backup', backup), row('back', 'Bring back a backup', () => restore(close))),
-      el('p', { class: 'soft', style: 'font-size:13px;line-height:1.45', text: 'Your movies and series are stored on this device. Syncing covers movies only; a backup has both. Posters, ratings and details come from Cinemeta, using IMDb ratings. Only the title you search for is sent.' }));
+      el('p', { class: 'soft', style: 'font-size:13px;line-height:1.45', text: 'Your movies and series are stored on this device. Syncing covers movies only; a backup has both. Posters, ratings and details come from Cinemeta, using IMDb ratings. Only the title you search for is sent.' }), version);
   });
 }
 function restore(done) {
@@ -1454,12 +1456,15 @@ const wake = () => { if (document.hidden) return renew(); refresh().then(fill).t
 document.addEventListener('visibilitychange', wake);
 window.addEventListener('online', wake);
 setInterval(() => { if (!document.hidden) sync(); }, 30000);
+// Looks for a new version on coming back (wake) and every minute while the app stays open.
+setInterval(() => { if (!document.hidden && navigator.onLine) reg?.update().catch(() => {}); }, 60000);
+window.addEventListener('pageshow', e => { if (e.persisted) wake(); });
 for (const n of ['touchstart', 'touchmove', 'pointerdown', 'scroll']) document.addEventListener(n, () => { lastTouch = Date.now(); }, { passive: true, capture: true });
 // A new version loads as soon as nothing is going on: nothing open, no Undo waiting, no finger on the page.
 function renew() {
   if (!newVersion || layers.length || $('toast').classList.contains('show') || typing() || filling || (!document.hidden && Date.now() - lastTouch < 1500)) return;
   clearInterval(newVersion); newVersion = 0;
-  try { sessionStorage.setItem('my-movies.tab', tab); } catch { /* opens on My List */ }
+  try { sessionStorage.setItem('my-movies.tab', JSON.stringify({ tab, half, top: pages[tab].scrollTop })); } catch { /* opens on My List */ }
   location.reload();
 }
 if (navigator.serviceWorker) {
@@ -1471,7 +1476,17 @@ readAllShows().catch(console.error).then(refresh).then(() => {
   ready = true;
   $('search').disabled = false;
   render();
-  try { const t = sessionStorage.getItem('my-movies.tab'); sessionStorage.removeItem('my-movies.tab'); if (pages[t] && t !== tab) show(t); } catch { /* stay on My List */ }
+  try {
+    // Just updated: back to the same place, with a word about it.
+    const was = JSON.parse(sessionStorage.getItem('my-movies.tab'));
+    sessionStorage.removeItem('my-movies.tab');
+    if (was) {
+      if (was.half === 'find') half = 'find';
+      if (pages[was.tab] && was.tab !== tab) show(was.tab);
+      pages[tab].scrollTop = was.top || 0;
+      toast('Popcorn just updated');
+    }
+  } catch { /* stay on My List */ }
   sync();
   fill().then(tellReleased);
 }).catch(e => { console.error(e); ready = true; render(); $('emptyHead').textContent = 'This browser can’t save movies'; $('emptyText').textContent = 'Private browsing may be on.'; });
