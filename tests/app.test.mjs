@@ -492,3 +492,19 @@ test('with movement on: long pages fill in by themselves, and everything is back
   assert.deepEqual(await p.evaluate(() => { const a = document.getElementById('app'); return [a.style.opacity, a.hasAttribute('aria-hidden')]; }), ['', false]);
   await p.click('[data-tab=seen]'); await p.click('#statsCard'); await p.waitForSelector('.sheet'); await p.done();
 });
+
+test('missing posters come from inside the app, and the photo search never runs by itself', async () => {
+  const p = await open({ saved: [old('صاحب الجلالة', 1, { added: 5 }), old('Nobody knows this one', 2, { added: 4 })] });
+  const photo = []; p.on('request', r => { if (r.url().includes('/photo')) photo.push(r.url()); });
+  await p.waitForFunction(() => document.querySelector('.pic img.on[src^="posters/tt"]'));
+  await p.waitForTimeout(400);
+  const saved = await p.evaluate(() => new Promise(ok => { const q = indexedDB.open('my-movies', 1); q.onsuccess = () => { const g = q.result.transaction('movies').objectStore('movies').getAll(); g.onsuccess = () => ok(g.result); }; }));
+  assert.match(saved.find(m => m.title === 'صاحب الجلالة').extra.imdb, /^tt\d+$/);
+  assert.equal(saved.find(m => m.title === 'Nobody knows this one').photo ?? null, null);
+  assert.deepEqual(photo, []);
+  // An Arabic name finds the movie, with its poster.
+  await p.click('#search'); await p.fill('.find input', 'اجازه نص السنه');
+  await p.waitForSelector('.find .hit[data-film] .pic img.on[src^="posters/tt"]');
+  assert.match(await p.textContent('.find .hit[data-film] b'), /نص السنة/);
+  assert.deepEqual(p.errors, []);
+});

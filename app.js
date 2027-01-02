@@ -1,4 +1,4 @@
-import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, wait, showing, daysTo, trimShow, progress, key, readShows, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra, part, stem, planned, ownSeries, inOrder, works, setName, byDay, storyPages, lookBack, diary, nextPair, fight, ranking, readBattle } from './logic.js';
+import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, wait, showing, daysTo, trimShow, progress, key, readShows, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra, part, stem, planned, ownSeries, inOrder, works, setName, byDay, storyPages, lookBack, diary, nextPair, fight, ranking, readBattle, poster as inApp, arabic, findEgyptian } from './logic.js';
 
 const PHOTO_API = 'https://dailyjoy-push.asser1811.workers.dev/photo';
 const SYNC_API = 'https://my-movies-sync.asser1811.workers.dev';
@@ -173,7 +173,10 @@ const films = d => (d.metas || []).map(trim).filter(Boolean);
 const catalog = (id, opts = '', hours = 12) => web(`/catalog/movie/${id}${opts && '/' + opts}.json`, hours, films);
 const lookup = (id, hours = 24 * 14) => web(`/meta/movie/${id}.json`, hours, d => { const f = trim(d.meta); if (!f) throw Error('no details'); return { ...f, id }; });
 const searches = new Map();
+let egypt = null;
+const egyptian = () => egypt ??= fetch('egypt.json').then(r => r.ok ? r.json() : Promise.reject(Error('status ' + r.status))).catch(e => { egypt = null; throw e; });
 async function searchFilms(q) {
+  if (arabic(q)) return findEgyptian(q, await egyptian());
   const k = norm(q);
   if (!searches.has(k)) searches.set(k, catalog('top', 'search=' + encodeURIComponent(q), 24).catch(e => { searches.delete(k); throw e; }));
   return searches.get(k);
@@ -181,17 +184,19 @@ async function searchFilms(q) {
 
 // Fills in year, length, genres and the rest for movies that only have a title. Keeps their title and photo.
 let filling = false;
+const unknown = new Set();   // films without details in the library: asked once each time the app opens
 async function fill() {
   if (filling || !navigator.onLine) return;
   filling = true;
   try {
     for (;;) {
-      const m = movies.find(x => !x.info && (x.extra?.imdb || x.tried !== x.title));
+      const m = movies.find(x => !x.info && !unknown.has(x.id + x.title) && (x.extra?.imdb || x.tried !== x.title || arabic(x.title)));
       if (!m) break;
-      const id = m.extra?.imdb || match(m.title, await searchFilms(m.title))?.id, info = id ? await lookup(id) : null;
+      const hit = m.extra?.imdb ? null : match(m.title, await searchFilms(m.title)), id = m.extra?.imdb || hit?.id;
+      const info = id ? await lookup(id).catch(e => { if (!['no details', 'status 404'].includes(e.message)) throw e; return null; }) : null;
+      if (!info) unknown.add(m.id + m.title);
       await patch(m.id, now => now.title !== m.title || (now.extra?.imdb && now.extra.imdb !== id) ? null
-        : info ? { ...now, info, extra: { ...now.extra, imdb: id } } : { ...now, tried: m.title }, true);
-      if (!info && !m.photo) await addPhotoLater(m.id, m.title);
+        : info ? { ...now, info, extra: { ...now.extra, imdb: id } } : { ...now, tried: m.title, ...(hit && { extra: { ...now.extra, imdb: id }, poster: hit.poster }) }, true);
     }
     // Release days move, so films that aren't out are looked up again every three days. Older saved details have no day yet.
     for (const m of movies.filter(x => x.info && !x.watchedAt && (x.info.out === undefined ? x.info.year >= new Date().getFullYear() - 1 : wait(x.info)) && !(Date.now() - x.checked < 3 * 864e5))) {
@@ -208,9 +213,6 @@ async function findPhotos(title) {
   const data = await res.json();
   if (!res.ok) throw Error(REASONS[data.error] || 'The photo search isn’t working right now.');
   return data.photos.map(p => p.src).filter(src => /^data:image\/(jpeg|png|webp);base64,[a-z\d+/=]+$/i.test(src));
-}
-async function addPhotoLater(id, title) {
-  try { const [photo] = await findPhotos(title); if (photo) await patch(id, m => m.photo || m.title !== title ? null : { ...m, photo }); } catch (e) { console.error(e); }
 }
 async function toJpeg(file) {
   const url = URL.createObjectURL(file);
@@ -329,6 +331,7 @@ function setPic(pic, src, title) {
   pic.dataset.for = (src || '') + '|' + title;
   pic.style.setProperty('--h', hue(title));
   pic.replaceChildren(el('span', { text: title }));
+  src = inApp(src);
   if (!src) return;
   const img = el('img', { alt: '', decoding: 'async', loading: src.startsWith('data:') ? null : 'lazy' });
   img.onload = () => img.classList.add('on');
@@ -338,7 +341,7 @@ function setPic(pic, src, title) {
   pic.append(img);
 }
 const picture = (src, title) => { const p = el('span', { class: 'pic', 'aria-hidden': 'true' }); setPic(p, src, title); return p; };
-const bigger = u => u?.replace('/poster/small/', '/poster/large/');
+const bigger = u => inApp(u)?.replace('/poster/small/', '/poster/large/');
 
 // "In 12 days", or the year when the day isn't known.
 const until = f => { const n = wait(f); return n === Infinity ? (f.year >= new Date().getFullYear() ? 'Coming in ' + f.year : 'Not out yet') : n === 1 ? 'Tomorrow' : 'In ' + n + ' days'; };
@@ -1240,7 +1243,7 @@ function openMovie(x, source) {
       pic.dataset.large = large;
       const i = el('img', { alt: '' }); i.onload = () => i.classList.add('on'); i.onerror = () => i.remove(); i.src = large; pic.append(i);
     }
-    if (src && !scroll.querySelector('.amb')) { const a = el('img', { class: 'amb', alt: '' }); a.onerror = () => a.remove(); a.src = src; poster.after(a); }
+    if (src && !scroll.querySelector('.amb')) { const a = el('img', { class: 'amb', alt: '' }); a.onerror = () => a.remove(); a.src = inApp(src); poster.after(a); }
 
     // The first time, the poster starts to move at once and the words below it follow in the next two frames, before they fade in.
     const top = () => {

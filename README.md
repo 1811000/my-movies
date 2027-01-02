@@ -11,6 +11,8 @@ A movie list for the iPhone Home Screen: https://1811000.github.io/my-movies/ (G
 | `index.html`, `app.css` | the frame, icons and look |
 | `app.js` | pages, gestures, storage, sync |
 | `coming.json` | the first Coming soon list; after that the app refreshes it itself once a day (films from Wikidata, series and days from Cinemeta) |
+| `posters/`, `posters.js` | posters the free library doesn't have (from elCinema and TVmaze, for personal use), and the list of their ids |
+| `egypt.json` | Egyptian movies by Arabic name (from Wikidata: id, Arabic name, English name, year), used when a search or a title is in Arabic |
 | `logic.js` | matching, sorting, numbers, suggestions, backup checks (no page, no network) |
 | `sw.js` | opens offline, keeps posters already seen |
 | `sync/` | the Cloudflare Worker `my-movies-sync`. Merging does not deploy it |
@@ -19,7 +21,7 @@ A movie list for the iPhone Home Screen: https://1811000.github.io/my-movies/ (G
 
 Series live apart, in IndexedDB `popcorn-series`, store `series`: `{ id, title, poster, added, info, at, done: { "season-episode": time } }`. They are in the backup but not in syncing: an older sync server would turn them into movies.
 
-Movie details and posters come from Cinemeta (Stremio's public library, no key). Photos for movies it doesn't know come from the shared `dailyjoy-push` Worker (`/photo`).
+Movie details and posters come from Cinemeta (Stremio's public library, no key). The photo search on the shared `dailyjoy-push` Worker (`/photo`) runs only when "Find photos" is tapped in Add or Edit movie, never by itself.
 
 People and collections: tapping a name on a movie page asks Wikidata for everything that person made; collections come from the series a watched film belongs to there, and their films from `findParts`. Both are kept on the phone for a week.
 
