@@ -21,10 +21,12 @@ const POSTERS = 'https://images.metahub.space/poster/';
 // A picture's address, or the copy inside the app for a poster the library doesn't have.
 export const poster = src => { const id = src?.startsWith(POSTERS) && src.match(/\/(tt\d+)\//)?.[1]; return OWN.has(id) ? 'posters/' + id + '.webp' : src; };
 export const arabic = s => /[\u0620-\u064a]/.test(s);
-// Egyptian movies by their Arabic name, which the library doesn't know. The best known come first.
-export function findEgyptian(q, rows) {
+// Movies and series by their Arabic name, which the library doesn't know. A row: id, Arabic name, English name, year, 1 to show the English name.
+export const fromRow = ([id, ar, en, year, world]) => trim({ id, name: world ? en : ar, releaseInfo: year, poster: POSTERS + 'small/' + id + '/img' });
+// The closest names first, then in the order of the list: the best known first.
+export function findArabic(q, rows) {
   const t = norm(q), y = t.match(/^(.+) ((?:19|20)\d\d)$/), rank = r => { const n = norm(r[1]); return n === t || (y && n === y[1] && r[3] === y[2]) ? 0 : n.startsWith(t) ? 1 : n.includes(t) ? 2 : 3; };
-  return t ? rows.map(r => [rank(r), r]).filter(x => x[0] < 3).sort((a, b) => a[0] - b[0]).slice(0, 25).map(([, [id, name, , year]]) => trim({ id, name, releaseInfo: year, poster: POSTERS + 'small/' + id + '/img' })).filter(Boolean) : [];
+  return t ? rows.map(r => [rank(r), r]).filter(x => x[0] < 3).sort((a, b) => a[0] - b[0]).slice(0, 25).map(x => fromRow(x[1])).filter(Boolean) : [];
 }
 export function trim(m) {
   if (!m || !/^tt\d+$/.test(m.id || m.imdb_id) || typeof m.name !== 'string' || !m.name) return null;
@@ -143,7 +145,8 @@ export const MOODS = {
   any: { label: 'Anything', genres: null }, funny: { label: 'Make me laugh', genres: ['Comedy'] }, thrill: { label: 'Keep me on edge', genres: ['Thriller', 'Action', 'Crime', 'Mystery'] },
   love: { label: 'Something romantic', genres: ['Romance'] }, scary: { label: 'Scare me', genres: ['Horror'] }, dream: { label: 'Another world', genres: ['Fantasy', 'Sci-Fi', 'Adventure', 'Animation'] }, deep: { label: 'Make me think', genres: ['Drama', 'Biography', 'History', 'Documentary'] }
 };
-export const fits = (movies, mood, short) => movies.filter(m => (!MOODS[mood]?.genres || m.info?.genres.some(g => MOODS[mood].genres.includes(g))) && (!short || (m.info?.mins > 0 && m.info.mins <= 120)));
+// Movies for a mood that end within `mins` minutes; 0 is any length.
+export const fits = (movies, mood, mins = 0) => movies.filter(m => (!MOODS[mood]?.genres || m.info?.genres.some(g => MOODS[mood].genres.includes(g))) && (!mins || (m.info?.mins > 0 && m.info.mins <= mins)));
 
 // A backup file back into movies. Throws on a file that isn't one.
 export function readBackup(text) {

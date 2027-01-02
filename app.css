@@ -215,9 +215,10 @@ a{color:inherit;text-decoration:none}
 .menu button{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:0 14px;border-radius:20px;text-align:left}.menu button:active{background:rgb(var(--i)/.12)}.menu button span{flex:1}
 
 /* pick for me */
-.spin{--tall:min(37vh,302px);display:flex;align-items:center;justify-content:center;height:calc(var(--tall)*1.19);overflow:hidden;margin:6px -20px 10px;-webkit-mask:linear-gradient(90deg,#0000,#000 22% 78%,#0000);mask:linear-gradient(90deg,#0000,#000 22% 78%,#0000)}
+.spin{--tall:min(27vh,260px);display:flex;align-items:center;justify-content:center;height:calc(var(--tall)*1.19);overflow:hidden;margin:6px -20px 10px;-webkit-mask:linear-gradient(90deg,#0000,#000 22% 78%,#0000);mask:linear-gradient(90deg,#0000,#000 22% 78%,#0000)}
 .spin-row{display:flex;flex:none;gap:16px;height:var(--tall)}.spin-row .pic{height:var(--tall);width:calc(var(--tall)*.6667);flex:none}.spin>.soft{margin:auto}
-.won{min-height:58px;text-align:center}.won b{display:block;font-size:22px;letter-spacing:-.01em;line-height:1.15}
+.won .ends{display:block;font-size:14px;margin-top:2px}.ask{font-size:15px;font-weight:600;margin:4px 0 0}.shelf h2:has(.text-btn){display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding-bottom:0}.shelf h2 .text-btn{flex:none}
+.won{min-height:78px;text-align:center}.won b{display:block;font-size:22px;letter-spacing:-.01em;line-height:1.15}
 
 .sheet .chip:not([aria-pressed=true]){background:var(--card2)}
 
@@ -230,7 +231,7 @@ a{color:inherit;text-decoration:none}
 .toast.show{opacity:1;visibility:visible;transform:translate(-50%,0)}.toast button{min-height:44px;margin:-6px -12px -6px 0;padding:0 12px;font-weight:700;color:var(--undo)}
 @media(min-width:760px){
 .hero{display:flex;align-items:flex-end;gap:32px;padding:60px var(--side) 10px;max-width:1100px;margin:auto}.hero-pic{flex:0 0 220px;height:330px;border-radius:20px}.hero-pic::after{display:none}.hero-text{position:static;padding:0 0 10px;text-align:left}.hero .row{justify-content:flex-start}.hero .row .btn{min-width:160px}
-#listBox,#cinemaBox,#soonBox,#shows,#showRows,#showGrid,.total,.page>.big,#filmRows,#filmGrid,#seen,.page>.chips,#showGenres{max-width:1100px;margin-left:auto;margin-right:auto}.halves{max-width:420px;margin-left:max(var(--side),calc((100% - 1100px)/2 + 18px))}.stats-card{max-width:520px;margin-left:max(var(--side),calc((100% - 1100px)/2 + 18px))}
+#listBox,#cinemaBox,#soonBox,#shows,#showRows,#showGrid,.total,.page>.big,#filmRows,#filmEgypt,#filmGrid,#seen,.page>.chips,#showGenres{max-width:1100px;margin-left:auto;margin-right:auto}.halves{max-width:420px;margin-left:max(var(--side),calc((100% - 1100px)/2 + 18px))}.stats-card{max-width:520px;margin-left:max(var(--side),calc((100% - 1100px)/2 + 18px))}
 .detail{inset:24px 0;border-radius:30px}}
 @media(prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
 .goal-top{display:flex;align-items:center;gap:14px;margin:2px 0 12px;padding:14px 16px;border-radius:20px;background:rgb(var(--i)/.07);color:var(--soft);font-size:14px}.goal-top .bucket{flex:0 0 44px}.goal-top span{flex:1}.goal-top b{display:block;font-size:18px;color:var(--ink)}.goal-top .chip{flex:none}

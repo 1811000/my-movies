@@ -1,4 +1,4 @@
-import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, wait, showing, daysTo, trimShow, progress, key, readShows, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra, part, stem, planned, ownSeries, inOrder, works, setName, byDay, storyPages, lookBack, diary, nextPair, fight, ranking, readBattle, poster as inApp, arabic, findEgyptian } from './logic.js';
+import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, wait, showing, daysTo, trimShow, progress, key, readShows, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra, part, stem, planned, ownSeries, inOrder, works, setName, byDay, storyPages, lookBack, diary, nextPair, fight, ranking, readBattle, poster as inApp, arabic, findArabic, fromRow } from './logic.js';
 
 const PHOTO_API = 'https://dailyjoy-push.asser1811.workers.dev/photo';
 const SYNC_API = 'https://my-movies-sync.asser1811.workers.dev';
@@ -173,10 +173,11 @@ const films = d => (d.metas || []).map(trim).filter(Boolean);
 const catalog = (id, opts = '', hours = 12) => web(`/catalog/movie/${id}${opts && '/' + opts}.json`, hours, films);
 const lookup = (id, hours = 24 * 14) => web(`/meta/movie/${id}.json`, hours, d => { const f = trim(d.meta); if (!f) throw Error('no details'); return { ...f, id }; });
 const searches = new Map();
-let egypt = null;
-const egyptian = () => egypt ??= fetch('egypt.json').then(r => r.ok ? r.json() : Promise.reject(Error('status ' + r.status))).catch(e => { egypt = null; throw e; });
+// Lists that come with the app: egypt.json has Egyptian movies and the rows of their page, shows.json has series.
+const lists = {};
+const listed = name => lists[name] ??= fetch(name + '.json').then(r => r.ok ? r.json() : Promise.reject(Error('status ' + r.status))).catch(e => { delete lists[name]; throw e; });
 async function searchFilms(q) {
-  if (arabic(q)) return findEgyptian(q, await egyptian());
+  if (arabic(q)) return findArabic(q, (await listed('egypt')).movies);
   const k = norm(q);
   if (!searches.has(k)) searches.set(k, catalog('top', 'search=' + encodeURIComponent(q), 24).catch(e => { searches.delete(k); throw e; }));
   return searches.get(k);
@@ -505,7 +506,7 @@ function render() {
   drawGoal();
   drawSets();
   drawFun();
-  const past = lookBack(), review = REVIEW && past && watched(movies, past).length > 2;
+  const past = lookBack(), review = past && watched(movies, past).length > 2;
   $('lookBack').hidden = !review;
   if (review && $('lookBack').dataset.y !== String(past)) { $('lookBack').dataset.y = past; $('lookBack').replaceChildren(el('span', {}, el('b', { text: 'Your ' + past + ' in movies' }), 'Your year in review is ready'), icon('play')); $('lookBack').onclick = () => openStory(past); }
   const ever = watched(movies).length > 0;
@@ -543,7 +544,7 @@ for (const p of [pages.series, pages.discover, pages.seen]) p.onscroll = () => p
 /* ---------- discover ---------- */
 const GENRES = ['Action', 'Comedy', 'Romance', 'Drama', 'Thriller', 'Horror', 'Sci-Fi', 'Fantasy', 'Animation', 'Family', 'Adventure', 'Crime', 'Mystery', 'History', 'Documentary'];
 const ghosts = n => Array.from({ length: n }, () => el('li', { class: 'ghost' }));
-const shelf = (title, kids, wide) => el('section', { class: 'shelf' }, title && el('h2', { text: title }), el('ul', { class: 'reel' + (wide ? ' wide' : '') }, ...kids));
+const shelf = (title, kids, wide, all) => el('section', { class: 'shelf' }, title && el('h2', {}, title, all && el('button', { class: 'text-btn', text: 'See all', 'aria-label': 'See all: ' + title, onclick: all })), el('ul', { class: 'reel' + (wide ? ' wide' : '') }, ...kids));
 function wideCard(f, show) {
   const pic = el('span', { class: 'pic' }), over = el('span', { class: 'over' }, el('b', { text: f.name }), [f.year, f.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · '));
   setPic(pic, f.back, f.name);
@@ -768,10 +769,11 @@ function openSet(name, list) {
   });
 }
 
-function library({ at, genres, more, list, has, own, card, wide, names, kind }) {
+// `section` is a page of its own behind the first chip, with one row of it among the others.
+function library({ at, genres, more, list, has, own, card, wide, names, kind, section }) {
   const rows = $(at + 'Rows'), grid = $(at + 'Grid'), chips = $(at + 'Genres'), end = $(at + 'More');
   let shelves = null, shown = '', browsing = null, loadedAt = 0, moreSeen = null, page = 0, loading = false;
-  const drawChips = () => keyed(chips, genres, g => g, g => el('button', { class: 'chip', text: g, onclick: () => browse(browsing === g ? null : g) }), (n, g) => n.setAttribute('aria-pressed', browsing === g));
+  const drawChips = () => keyed(chips, section ? [section.name, ...genres] : genres, g => g, g => el('button', { class: 'chip', text: g, onclick: () => browse(browsing === g ? null : g) }), (n, g) => n.setAttribute('aria-pressed', browsing === g));
   async function open() {
     drawChips();
     if (browsing || (shelves && Date.now() - loadedAt < 36e5)) return;
@@ -801,12 +803,14 @@ function library({ at, genres, more, list, has, own, card, wide, names, kind }) 
     // The best known first: the library's popular list, then the year's.
     const cinema = kind === 'movie' ? inTheaters([top, fresh, before]) : [];
     const head = [...top.slice(0, 20).filter(f => f.back && !has(f.id)), ...top].slice(0, 6);
+    const local = section && await section.row(() => { browse(section.name); chips.scrollLeft = 0; more.scrollTo({ top: 0 }); }).catch(() => null);
     const parts = [
       () => shelf('', [...new Set(head)].map(f => wide(f)), true),
       cinema.length && (() => shelf('In theaters', cinema.map(theaterCard))),
       () => soon,
       liked.length > 3 && (() => shelf('Because of what you like', cards(liked))),
       top.length && (() => shelf('Popular now', cards(top.slice(0, 20)))),
+      local && (() => local),
       recent.length && (() => shelf(names.fresh, cards(recent))),
       best.length && (() => shelf('Loved by everyone', cards(best.slice(0, 20))))
     ].filter(Boolean);
@@ -829,9 +833,12 @@ function library({ at, genres, more, list, has, own, card, wide, names, kind }) 
     browsing = genre;
     page = 0; loading = false;
     drawChips();
+    const special = !!section && genre === section.name;
     rows.hidden = !!genre;
-    grid.hidden = !genre;
+    grid.hidden = !genre || special;
+    if (section) section.node.hidden = !special;
     moreSeen?.disconnect();
+    if (special) return section.open();
     if (!genre) return open();
     grid.replaceChildren(...ghosts(12));
     await nextPage(genre);
@@ -856,7 +863,25 @@ function library({ at, genres, more, list, has, own, card, wide, names, kind }) 
   }
   return open;
 }
-const discover = library({ at: 'film', genres: GENRES, more: pages.discover, list: (id, opts) => catalog(id, opts), has: byFilm, own: () => movies, card: f => filmCard(f), wide: f => wideCard(f), names: { fresh: 'New movies' }, kind: 'movie' });
+// Egyptian movies: rows that come with the app, by kind and by star. "See all" opens everything a star made.
+const egyptian = {
+  name: 'Egyptian', node: $('filmEgypt'),
+  async rows() { const { rows, movies: all } = await listed('egypt'), by = new Map(all.map(r => [r[0], r])); return rows.map(([name, ids, person]) => ({ name, person, films: ids.map(id => by.get(id)).filter(Boolean).map(fromRow) })); },
+  async row(all) { const [first] = await this.rows(); return shelf('Egyptian movies', first.films.slice(0, 15).map(f => filmCard(f)), false, all); },
+  async open() {
+    const { node } = this, n = calm.matches ? 99 : 4, on = () => !node.hidden;
+    if (node.dataset.full) return;
+    node.replaceChildren(shelf('', ghosts(5)), shelf('', ghosts(5)));
+    try {
+      const rows = await this.rows(), reels = [];
+      node.replaceChildren();
+      await drip(rows, some => node.append(...some.map(r => { const s = shelf(r.name, r.films.slice(0, n).map(f => filmCard(f)), false, r.person && (() => openPerson(r.person, r.films[0].id))); reels.push([s.lastChild, r.films.slice(n)]); return s; })), 2, on);
+      for (const [reel, left] of reels) if (left.length) await drip(left, some => reel.append(...some.map(f => filmCard(f))), 5, on);
+      if (on()) node.dataset.full = '1';
+    } catch (e) { console.error(e); node.replaceChildren(offline(() => this.open())); }
+  }
+};
+const discover = library({ section: egyptian, at: 'film', genres: GENRES, more: pages.discover, list: (id, opts) => catalog(id, opts), has: byFilm, own: () => movies, card: f => filmCard(f), wide: f => wideCard(f), names: { fresh: 'New movies' }, kind: 'movie' });
 
 /* ---------- series: their own section, kept in their own database on this device ---------- */
 let shows = [];
@@ -1440,7 +1465,7 @@ function openSearch() {
   async function runShows(q) {
     const mine = ++turn;
     try {
-      const found = await showList(q ? 'search=' + encodeURIComponent(q) : '');
+      const found = arabic(q) ? findArabic(q, await listed('shows')) : await showList(q ? 'search=' + encodeURIComponent(q) : '');
       if (mine === turn) body.replaceChildren(...(q ? [] : [el('h3', { text: 'Popular now' })]), ...found.slice(0, 25).map(showHit), ...(found.length ? [] : [el('p', { class: 'soft pad', text: 'No series found with that name.' })]));
     } catch { if (mine === turn) body.replaceChildren(offline(run)); }
     body.scrollTop = 0;
@@ -1534,16 +1559,20 @@ function openSwap(id) {
 
 /* ---------- pick one for tonight ---------- */
 function openPick() {
-  let mood = 'any', short = false, run = 0;
-  openSheet('What are we watching?', (box, close) => {
-    const moods = el('div', { class: 'chips', style: 'margin:0 -20px;padding-inline:20px' }), stage = el('div', { class: 'spin' }), won = el('div', { class: 'won', role: 'status' }), go = el('button', { class: 'btn white' }, 'See it'), spinAgain = el('button', { class: 'btn' }, icon('dice'), 'Spin again');
+  let mood = 'any', mins = 0, run = 0;
+  openSheet('Movie night', (box, close) => {
+    const side = 'margin:0 -20px;padding-inline:20px', times = el('div', { class: 'chips', style: side, role: 'group', 'aria-label': 'How much time do you have?' }), moods = el('div', { class: 'chips', style: side, role: 'group', 'aria-label': 'What are you in the mood for?' }), stage = el('div', { class: 'spin' }), won = el('div', { class: 'won', role: 'status' }), go = el('button', { class: 'btn white' }, 'See it'), spinAgain = el('button', { class: 'btn' }, icon('dice'), 'Spin again');
     let winner = null, winPic = null, last = null;
-    const chips = () => moods.replaceChildren(...Object.entries(MOODS).map(([k, v]) => [k, v.label]).concat([['short', 'Under 2 hours']]).map(([k, text]) => el('button', { class: 'chip', text, 'aria-pressed': k === 'short' ? short : mood === k, onclick: e => { const x = moods.scrollLeft; if (k === 'short') short = !short; else mood = k; chips(); moods.scrollLeft = x; spin(); } })));
+    const chip = (text, on, pick) => el('button', { class: 'chip', text, 'aria-pressed': on, onclick: () => { const at = [times.scrollLeft, moods.scrollLeft]; tick(); pick(); chips(); [times.scrollLeft, moods.scrollLeft] = at; spin(); } });
+    const chips = () => {
+      times.replaceChildren(...[[0, 'Any length'], [90, '1½ h'], [120, '2 h'], [150, '2½ h']].map(([n, text]) => chip(text, mins === n, () => { mins = n; })));
+      moods.replaceChildren(...Object.entries(MOODS).map(([k, v]) => chip(v.label, mood === k, () => { mood = k; })));
+    };
     async function spin() {
-      const mine = ++run, pool = fits(movies.filter(m => !m.watchedAt && !wait(m.info)), mood, short);
+      const mine = ++run, pool = fits(movies.filter(m => !m.watchedAt && !wait(m.info)), mood, mins);
       winner = null; winPic = null;
       go.disabled = true; spinAgain.disabled = pool.length < 2;
-      if (!pool.length) { stage.replaceChildren(el('p', { class: 'soft', text: 'Nothing on your list fits that.' })); won.replaceChildren(); return; }
+      if (!pool.length) { stage.replaceChildren(el('p', { class: 'soft', text: 'Nothing on your list fits that. Try more time or another mood.' })); won.replaceChildren(); return; }
       const others = pool.filter(m => m.id !== last), pick = (others.length ? others : pool)[Math.floor(Math.random() * (others.length || pool.length))];
       const order = Array.from({ length: 16 }, () => pool[Math.floor(Math.random() * pool.length)]);
       order[13] = pick;
@@ -1566,7 +1595,7 @@ function openPick() {
         tick();
         winner = pick; winPic = pics[13]; last = pick.id;
         move(winPic, [{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'scale(1.05)' }], 420);
-        won.replaceChildren(el('b', { text: pick.title }), el('span', { class: 'soft', text: [pick.info?.year, length(pick.info?.mins), pick.info?.genres[0]].filter(Boolean).join(' · ') }));
+        won.replaceChildren(el('b', { text: pick.title }), el('span', { class: 'soft', text: [pick.info?.year, length(pick.info?.mins), pick.info?.genres[0]].filter(Boolean).join(' · ') }), pick.info?.mins ? el('span', { class: 'ends', text: 'Start now and it ends at ' + format(new Date(Date.now() + pick.info.mins * 6e4), { hour: 'numeric', minute: '2-digit' }) }) : '');
         go.disabled = false;
       };
     }
@@ -1574,7 +1603,7 @@ function openPick() {
     go.onclick = () => { if (!winner) return; const id = winner.id; if (upNext?.id !== id) extra(id, { pin: Date.now() }).catch(console.error); close(); openMovie({ id }, winPic); };
     spinAgain.onclick = spin;
     chips();
-    box.append(moods, stage, won, el('div', { class: 'acts', style: 'margin-top:12px' }, go, spinAgain));
+    box.append(el('p', { class: 'ask', text: 'How much time do you have?' }), times, el('p', { class: 'ask', text: 'What are you in the mood for?' }), moods, stage, won, el('div', { class: 'acts', style: 'margin-top:12px' }, go, spinAgain));
     pause(430).then(() => box.isConnected && spin());
   });
 }
@@ -1594,7 +1623,7 @@ function openStats() {
           num(s.total, s.total === 1 ? 'movie' : 'movies', s.total ? behind(title('Watched'), () => true, newest, watchDay) : null),
           num(s.hours, s.hours === 1 ? 'hour' : 'hours', s.hours ? behind(title('Longest first'), m => m.info?.mins, (a, b) => b.info.mins - a.info.mins, m => length(m.info.mins)) : null),
           num(s.average ? s.average.toFixed(1) : '–', 'average stars', s.average ? behind(title('Your stars'), m => m.extra?.rating, (a, b) => b.extra.rating - a.extra.rating, stars) : null)),
-        s.total ? el('button', { class: 'btn white wide', style: 'margin-bottom:16px', onclick: () => { openYear(y); } }, icon(REVIEW ? 'play' : 'share'), (REVIEW ? 'Your ' : 'My ') + (y || 'life') + ' in movies') : '',
+        s.total ? el('button', { class: 'btn white wide', style: 'margin-bottom:16px', onclick: () => openStory(y) }, icon('play'), 'Your ' + (y || 'life') + ' in movies') : '',
         ...(y ? [el('h3', { class: 'soft', style: 'font-size:15px', text: 'Movies each month' }),
         el('div', { class: 'bars' }, ...s.months.map((n, i) => {
           const d = new Date(y, i, 1), name = format(d, { month: 'long' });
@@ -1800,9 +1829,6 @@ function shareCard(y, s) {
 }
 
 /* ---------- the year as a story: full pages that turn by themselves, or with a tap ---------- */
-// Switched off until Habiba says yes: it only opens with ?review in the address. Until then the button shows the picture to share, as before.
-const REVIEW = new URLSearchParams(location.search).has('review');
-const openYear = y => REVIEW ? openStory(y) : openSheet(y ? 'My ' + y + ' in movies' : 'My life in movies', box => box.append(...shareCard(y, stats(movies, y))));
 const PAGE_TIME = 6500;
 function openStory(y) {
   // All pages tell the same numbers, also when a movie's details arrive meanwhile.

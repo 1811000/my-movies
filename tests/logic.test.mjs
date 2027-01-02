@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace, wait, trimShow, progress, readShows, part, stem, ownSeries, inOrder, diary, nextPair, fight, ranking, readBattle, storyPages, lookBack, works, setName, byDay, poster, findEgyptian } from '../logic.js';
+import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace, wait, trimShow, progress, readShows, part, stem, ownSeries, inOrder, diary, nextPair, fight, ranking, readBattle, storyPages, lookBack, works, setName, byDay, poster, findArabic } from '../logic.js';
 
 const film = (name, more) => ({ id: 'tt1', name, year: '2000', genres: [], rating: 7, mins: 100, director: [], ...more });
 test('titles and lengths', () => {
@@ -28,6 +28,7 @@ test('sorting and filters', () => {
   list[0].extra = { pin: 99 };
   assert.equal(names({}), 'BCA');
   assert.equal(fits(list, 'funny').length, 1);
+  assert.deepEqual(fits([{ info: { mins: 90, genres: [] } }, { info: { mins: 121, genres: [] } }, {}], 'any', 120).length, 1);
 });
 test('the year in numbers', () => {
   const at = (y, m) => new Date(y, m, 5).getTime();
@@ -124,12 +125,15 @@ test('the battle finds the order someone has in mind', () => {
 });
 
 test('Egyptian movies are found by their Arabic name, and missing posters by their id', async () => {
-  const rows = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../egypt.json', import.meta.url))), { OWN } = await import('../posters.js'), { existsSync, readdirSync } = await import('node:fs');
+  const { rows: shelves, movies: rows } = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../egypt.json', import.meta.url))), { OWN } = await import('../posters.js'), { existsSync, readdirSync } = await import('node:fs');
   assert.equal(norm('أنا لا أَكذِبُ'), norm('انا لا اكذب')); assert.equal(norm('سلمى'), norm('سلمي')); assert.equal(norm('Amélie'), 'amelie');
   const all = [['tt1', 'كارما', '', '1999'], ['tt2', 'كارما الثانية', '', '2001'], ['tt3', 'كارما', '', '2018']];
-  assert.deepEqual(findEgyptian('كارما', all).map(f => f.id), ['tt1', 'tt3', 'tt2']);
-  assert.equal(match('كارما 2018', findEgyptian('كارما 2018', all)).id, 'tt3');
-  assert.deepEqual(findEgyptian('', all), []);
+  assert.deepEqual(findArabic('كارما', all).map(f => f.id), ['tt1', 'tt3', 'tt2']);
+  assert.equal(match('كارما 2018', findArabic('كارما 2018', all)).id, 'tt3');
+  assert.deepEqual(findArabic('', all), []);
+  const ids = new Set(rows.map(r => r[0])); assert.ok(shelves.length > 15 && shelves.every(([name, list]) => name && list.length >= 10 && list.every(id => ids.has(id))));
+  const shows = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../shows.json', import.meta.url)));
+  assert.ok(shows.every(r => /^tt\d+$/.test(r[0]) && r[1]) && new Set(shows.map(r => r[0])).size === shows.length); assert.equal(findArabic('صراع العروش', shows)[0].name, 'Game of Thrones');
   assert.ok(rows.length > 1500 && rows.every(r => /^tt\d+$/.test(r[0]) && r[1]));
   assert.deepEqual(readdirSync(new URL('../posters', import.meta.url)).sort(), [...OWN].map(id => id + '.webp').sort());
   const [id] = OWN; assert.equal(poster(`https://images.metahub.space/poster/small/${id}/img`), `posters/${id}.webp`);

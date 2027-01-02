@@ -12,7 +12,8 @@ A movie list for the iPhone Home Screen: https://1811000.github.io/my-movies/ (G
 | `app.js` | pages, gestures, storage, sync |
 | `coming.json` | the first Coming soon list; after that the app refreshes it itself once a day (films from Wikidata, series and days from Cinemeta) |
 | `posters/`, `posters.js` | posters the free library doesn't have (from elCinema and TVmaze, for personal use), and the list of their ids |
-| `egypt.json` | Egyptian movies by Arabic name (from Wikidata: id, Arabic name, English name, year), used when a search or a title is in Arabic |
+| `egypt.json` | Egyptian movies by Arabic name (Wikidata: id, Arabic name, English name, year), and the rows of the Egyptian page in Discover |
+| `shows.json` | series by Arabic name, for searching in Arabic: Arab ones the library has episodes for, and world-famous ones (`1` at the end: shown with its English name) |
 | `logic.js` | matching, sorting, numbers, suggestions, backup checks (no page, no network) |
 | `sw.js` | opens offline, keeps posters already seen |
 | `sync/` | the Cloudflare Worker `my-movies-sync`. Merging does not deploy it |
