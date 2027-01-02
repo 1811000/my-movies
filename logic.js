@@ -1,6 +1,9 @@
 // Everything that only thinks: no page, no storage, no network. Tested in tests/logic.test.mjs.
 
-export const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ')
+import { OWN } from './posters.js';
+
+// Arabic: short vowels don't count, and letters that are often typed for each other are the same.
+export const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u065f\u0670\u0640]/g, '').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ٱ/g, 'ا').replace(/&/g, ' and ')
   .replace(/['’`.]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 // "148 min", "2h 28min", "90" -> minutes
@@ -14,13 +17,22 @@ const https = u => typeof u === 'string' && /^https:\/\/[^\s"'()<>\\]+$/.test(u)
 const words = (v, n) => (Array.isArray(v) ? v : v ? String(v).split(/\s*,\s*/) : []).filter(x => typeof x === 'string' && x).slice(0, n);
 
 // One movie from the movie database, cut down to what the app shows. Nothing from outside is trusted to be the right kind.
+const POSTERS = 'https://images.metahub.space/poster/';
+// A picture's address, or the copy inside the app for a poster the library doesn't have.
+export const poster = src => { const id = src?.startsWith(POSTERS) && src.match(/\/(tt\d+)\//)?.[1]; return OWN.has(id) ? 'posters/' + id + '.webp' : src; };
+export const arabic = s => /[\u0620-\u064a]/.test(s);
+// Egyptian movies by their Arabic name, which the library doesn't know. The best known come first.
+export function findEgyptian(q, rows) {
+  const t = norm(q), y = t.match(/^(.+) ((?:19|20)\d\d)$/), rank = r => { const n = norm(r[1]); return n === t || (y && n === y[1] && r[3] === y[2]) ? 0 : n.startsWith(t) ? 1 : n.includes(t) ? 2 : 3; };
+  return t ? rows.map(r => [rank(r), r]).filter(x => x[0] < 3).sort((a, b) => a[0] - b[0]).slice(0, 25).map(([, [id, name, , year]]) => trim({ id, name, releaseInfo: year, poster: POSTERS + 'small/' + id + '/img' })).filter(Boolean) : [];
+}
 export function trim(m) {
   if (!m || !/^tt\d+$/.test(m.id || m.imdb_id) || typeof m.name !== 'string' || !m.name) return null;
   const trailer = (m.trailerStreams?.[0]?.ytId) || m.trailers?.[0]?.source;
   return {
     id: m.id || m.imdb_id, name: m.name.slice(0, 200), year: (String(m.releaseInfo || m.year || '').match(/\d{4}/) || [''])[0],
     out: /^\d{4}-\d\d-\d\d/.test(m.released || '') ? m.released.slice(0, 10) : '',
-    poster: https(m.poster), back: https(m.background), logo: https(m.logo),
+    poster: https(m.poster) || (OWN.has(m.id || m.imdb_id) ? POSTERS + 'small/' + (m.id || m.imdb_id) + '/img' : null), back: https(m.background), logo: https(m.logo),
     about: typeof m.description === 'string' ? m.description.slice(0, 1500) : '', mins: minutes(m.runtime),
     genres: words(m.genres || m.genre, 5), rating: parseFloat(m.imdbRating) || 0,
     cast: words(m.cast, 8), director: words(m.director, 3),
