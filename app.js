@@ -511,7 +511,9 @@ async function each(list, fn) {
 const finders = {
   // Wikidata knows which films are on their way, the library knows their day. Films already on the list are checked again, as days move.
   async movie(old) {
-    const ask = `SELECT ?id (MAX(?n) AS ?known) WHERE { ?f wdt:P577 ?d . FILTER(?d > "${isoDay(Date.now())}T00:00:00Z"^^xsd:dateTime) ?f wdt:P345 ?id ; wdt:P31/wdt:P279? wd:Q11424 ; wikibase:sitelinks ?n } GROUP BY ?id ORDER BY DESC(?known) LIMIT 60`;
+    // Film project, film, animated film, computer-animated film, 3D film, live-action film. Three years ahead at most, and not out anywhere yet.
+    const from = new Date(), to = new Date(); to.setFullYear(to.getFullYear() + 3);
+    const ask = `SELECT ?id (MAX(?n) AS ?known) WHERE { VALUES ?k { wd:Q18011172 wd:Q11424 wd:Q202866 wd:Q29168811 wd:Q20650540 wd:Q229390 } ?f wdt:P577 ?d . hint:Prior hint:rangeSafe true . FILTER(?d > "${isoDay(from)}T00:00:00Z"^^xsd:dateTime && ?d < "${isoDay(to)}T00:00:00Z"^^xsd:dateTime) ?f wdt:P31 ?k ; wdt:P345 ?id ; wikibase:sitelinks ?n . FILTER(?n > 4) FILTER NOT EXISTS { ?f wdt:P577 ?e . FILTER(?e <= "${isoDay(from)}T00:00:00Z"^^xsd:dateTime) } } GROUP BY ?id ORDER BY DESC(?known) LIMIT 60`;
     const found = await direct('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(ask), 60000).then(d => d.results.bindings.map(b => b.id.value).filter(id => /^tt\d+$/.test(id))).catch(e => { console.error(e); return null; });
     const got = await each([...new Set([...old.map(f => f.id), ...found || []])], async id => {
       const f = trim((await direct(`${INFO_API}/meta/movie/${id}.json`)).meta);
@@ -570,7 +572,7 @@ function library({ at, genres, more, list, has, own, card, wide, names, kind }) 
     const soon = el('div', { class: 'coming' });
     coming(kind, all => {
       const at = soon.querySelector('.reel')?.scrollLeft || 0;
-      soon.replaceChildren(...all.length ? [shelf('Coming soon', all.slice(0, 40).map(f => { const c = card({ genres: [], rating: 0, ...f }); c.querySelector('.sub').textContent = soonText(f); return c; }))] : []);
+      soon.replaceChildren(...all.length ? [shelf('Coming soon', all.slice(0, 80).map(f => { const c = card({ genres: [], rating: 0, ...f }); c.querySelector('.sub').textContent = soonText(f); return c; }))] : []);
       if (at) soon.querySelector('.reel').scrollLeft = at;
     }).catch(e => console.error(e));
     const head = [...top.slice(0, 20).filter(f => f.back && !has(f.id)), ...top].slice(0, 6);
