@@ -205,3 +205,25 @@ export function setName(list) {
 }
 // A collection in the order its films came out. Those without a day yet are last.
 export const byDay = list => [...list].sort((a, b) => (planned(a) ? '9999' : a.out || a.year + '-99').localeCompare(planned(b) ? '9999' : b.out || b.year + '-99'));
+
+/* The story of a year: one page for each thing worth telling. Pages with nothing to say are left out. Year 0 is all time. */
+export function storyPages(movies, year) {
+  const all = watched(movies, year), s = stats(movies, year), pages = [{ kind: 'start', all: [...all].sort((a, b) => (b.extra?.rating || 0) - (a.extra?.rating || 0)) }];
+  if (!all.length) return [];
+  pages.push({ kind: 'time', total: s.total, hours: s.hours });
+  if (s.genres.length) pages.push({ kind: 'genre', genres: s.genres.slice(0, 4) });
+  const most = Math.max(...s.months);
+  if (year && s.months.filter(Boolean).length > 1) pages.push({ kind: 'months', months: s.months, best: s.months.indexOf(most), most });
+  // Someone seen once is no news. An actor comes before a director.
+  const who = (key, role) => { const [name, n] = count(all.flatMap(m => m.info?.[key] || []))[0] || []; return n > 1 ? { kind: 'person', role, name, films: all.filter(m => m.info?.[key]?.includes(name)) } : null; }, person = who('cast', 'actor') || who('director', 'director');
+  if (person) pages.push(person);
+  const long = all.filter(m => m.info?.mins).sort((a, b) => b.info.mins - a.info.mins);
+  if (long.length > 1) pages.push({ kind: 'longest', film: long[0] });
+  const again = all.map(m => [views(m).filter(t => inYear(t, year)).length, m]).sort((a, b) => b[0] - a[0])[0];
+  if (again[0] > 1) pages.push({ kind: 'again', film: again[1], times: again[0] });
+  const best = all.filter(m => m.extra?.rating >= 3.5).sort((a, b) => b.extra.rating - a.extra.rating).slice(0, 3);
+  if (best.length) pages.push({ kind: 'best', films: best });
+  return [...pages, { kind: 'end' }];
+}
+// The year to look back on: this one in December, the last one in January. Otherwise none.
+export const lookBack = (now = new Date()) => now.getMonth() === 11 ? now.getFullYear() : now.getMonth() === 0 ? now.getFullYear() - 1 : 0;

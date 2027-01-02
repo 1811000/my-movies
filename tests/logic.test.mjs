@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace, wait, trimShow, progress, readShows, part, stem, ownSeries, inOrder, works, setName, byDay } from '../logic.js';
+import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace, wait, trimShow, progress, readShows, part, stem, ownSeries, inOrder, storyPages, lookBack, works, setName, byDay } from '../logic.js';
 
 const film = (name, more) => ({ id: 'tt1', name, year: '2000', genres: [], rating: 7, mins: 100, director: [], ...more });
 test('titles and lengths', () => {
@@ -96,4 +96,14 @@ test('collections have a short name and run from the first film to the last', ()
   assert.equal(setName([f('Dune: Part One', '2021-09-03'), f('Dune: Part Two', '2024-02-27')]), 'Dune');
   assert.equal(setName([f('Batman Begins', '2005-06-15'), f('The Dark Knight', '2008-07-18')]), 'Batman Begins');
   assert.deepEqual(byDay([f('C', '', 0), f('B', '2004-01-01'), f('A', '2001-01-01')]).map(x => x.name), ['A', 'B', 'C']);
+});
+
+test('the year in review leaves out pages with nothing to say', () => {
+  const m = (title, at, extra = {}, info = {}) => ({ title, watchedAt: at, extra, info: { mins: 100, genres: ['Drama'], cast: [], director: [], ...info } }), d = mo => new Date(2026, mo, 5).getTime();
+  assert.deepEqual(storyPages([], 2026), []);
+  assert.deepEqual(storyPages([m('A', d(1))], 2026).map(p => p.kind), ['start', 'time', 'genre', 'end']);
+  const all = storyPages([m('A', d(1), { rating: 5 }, { director: ['X'], mins: 190 }), m('B', d(2), { rating: 2 }, { director: ['X'] }), m('C', new Date(2025, 1, 1).getTime())], 2026);
+  assert.deepEqual(all.map(p => p.kind), ['start', 'time', 'genre', 'months', 'person', 'longest', 'best', 'end']);
+  assert.equal(all[4].role, 'director'); assert.equal(all[5].film.title, 'A'); assert.deepEqual(all[6].films.map(f => f.title), ['A']);
+  assert.deepEqual([new Date(2026, 11, 3), new Date(2027, 0, 2), new Date(2027, 4, 1)].map(lookBack), [2026, 2026, 0]);
 });

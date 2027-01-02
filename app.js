@@ -1,4 +1,4 @@
-import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, wait, showing, daysTo, trimShow, progress, key, readShows, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra, part, stem, planned, ownSeries, inOrder, works, setName, byDay } from './logic.js';
+import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, wait, showing, daysTo, trimShow, progress, key, readShows, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra, part, stem, planned, ownSeries, inOrder, works, setName, byDay, storyPages, lookBack } from './logic.js';
 
 const PHOTO_API = 'https://dailyjoy-push.asser1811.workers.dev/photo';
 const SYNC_API = 'https://my-movies-sync.asser1811.workers.dev';
@@ -486,6 +486,9 @@ function render() {
   });
   drawGoal();
   drawSets();
+  const past = lookBack(), review = past && watched(movies, past).length > 2;
+  $('lookBack').hidden = !review;
+  if (review && $('lookBack').dataset.y !== String(past)) { $('lookBack').dataset.y = past; $('lookBack').replaceChildren(el('span', {}, el('b', { text: 'Your ' + past + ' in movies' }), 'Your year in review is ready'), icon('play')); $('lookBack').onclick = () => openStory(past); }
   const ever = watched(movies).length > 0;
   $('statsCard').hidden = $('statsBtn').hidden = !ever;
   if (ever) {
@@ -1514,7 +1517,7 @@ function openStats() {
           num(s.total, s.total === 1 ? 'movie' : 'movies', s.total ? behind(title('Watched'), () => true, newest, watchDay) : null),
           num(s.hours, s.hours === 1 ? 'hour' : 'hours', s.hours ? behind(title('Longest first'), m => m.info?.mins, (a, b) => b.info.mins - a.info.mins, m => length(m.info.mins)) : null),
           num(s.average ? s.average.toFixed(1) : '–', 'average stars', s.average ? behind(title('Your stars'), m => m.extra?.rating, (a, b) => b.extra.rating - a.extra.rating, stars) : null)),
-        s.total ? el('button', { class: 'btn white wide', style: 'margin-bottom:16px', onclick: () => { tick(); openCard(y); } }, icon('share'), y ? 'My ' + y + ' in movies' : 'My life in movies') : '',
+        s.total ? el('button', { class: 'btn white wide', style: 'margin-bottom:16px', onclick: () => { openStory(y); } }, icon('play'), y ? 'Your ' + y + ' in movies' : 'Your life in movies') : '',
         ...(y ? [el('h3', { class: 'soft', style: 'font-size:15px', text: 'Movies each month' }),
         el('div', { class: 'bars' }, ...s.months.map((n, i) => {
           const d = new Date(y, i, 1), name = d.toLocaleDateString(undefined, { month: 'long' });
@@ -1591,8 +1594,8 @@ function openGoal() {
 }
 
 /* ---------- your year in movies: a picture to share ---------- */
-function drawCard(y) {
-  const s = stats(movies, y), c = el('canvas', { width: '1080', height: '1920' }), x = c.getContext('2d'), sans = '-apple-system, system-ui, "Segoe UI", sans-serif';
+function drawCard(y, s) {
+  const c = el('canvas', { width: '1080', height: '1920' }), x = c.getContext('2d'), sans = '-apple-system, system-ui, "Segoe UI", sans-serif';
   // The card wears the theme chosen in Settings.
   const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue('--' + n).trim(), rgb = (n, o = 1) => `rgba(${v(n).split(' ').join(',')},${o})`;
   const ink = rgb('i'), faint = rgb('i', .62), hi = v('hi');
@@ -1613,10 +1616,9 @@ function drawCard(y) {
   write('Popcorn', 1850, 46, 700, faint);
   return c;
 }
-function openCard(y) {
-  const name = y ? 'My ' + y + ' in movies' : 'My life in movies';
-  openSheet(name, box => {
-    const c = drawCard(y), pic = el('img', { class: 'year-card', alt: name + ', a picture with your numbers' }), go = el('button', { class: 'btn white wide', disabled: true }, icon('share'), 'Share');
+// The picture with the numbers, and the button that shares it.
+function shareCard(y, s) {
+    const name = y ? 'My ' + y + ' in movies' : 'My life in movies', c = drawCard(y, s), pic = el('img', { class: 'year-card', alt: name + ', a picture with your numbers' }), go = el('button', { class: 'btn white wide', disabled: true }, icon('share'), 'Share');
     // The picture is made before the tap: the iPhone only opens its share window straight from one.
     c.toBlob(blob => {
       if (!blob) return toast('The picture didn’t work. Please try again.');
@@ -1630,8 +1632,71 @@ function openCard(y) {
         } catch (e) { if (e.name !== 'AbortError') { console.error(e); toast('Sharing isn’t working right now.'); } }
       };
     }, 'image/png');
-    box.append(pic, go);
-  });
+    return [pic, go];
+}
+
+/* ---------- the year as a story: full pages that turn by themselves, or with a tap ---------- */
+const PAGE_TIME = 6500;
+function openStory(y) {
+  // All pages tell the same numbers, also when a movie's details arrive meanwhile.
+  const pages = storyPages(movies, y), sums = stats(movies, y);
+  if (!pages.length) return;
+  tick();
+  const poster = m => picture(m.photo || bigger(m.info?.poster || m.poster), m.title), name = y ? 'Your ' + y : 'Your life', when = y ? 'in ' + y : 'so far';
+  const line = (cls, text) => el('p', { class: cls, text });
+  const draw = {
+    start: p => { const posters = p.all.filter(m => m.photo || m.info?.poster || m.poster), wall = (posters.length ? posters : p.all).slice(0, 16), tiles = Array.from({ length: 16 }, (_, i) => poster(wall[i % wall.length])); return [el('div', { class: 'rw-wall', 'aria-hidden': 'true' }, ...tiles), el('div', { class: 'rw-low' }, line('rw-huge', name), line('rw-big hi', 'in movies'))]; },
+    time: p => { const n = p.hours || p.total, num = el('p', { class: 'rw-num', text: n }); if (!calm.matches && n > 1) { const t0 = performance.now(), up = t => { const k = Math.min(1, Math.max(0, (t - t0) / 1400)); num.textContent = Math.round(n * (1 - (1 - k) ** 3)); if (k < 1 && num.isConnected) requestAnimationFrame(up); }; num.textContent = 0; requestAnimationFrame(up); } return [line('rw-small', p.hours ? 'You watched' : 'You saw'), num, line('rw-big hi', p.hours ? (p.hours === 1 ? 'hour' : 'hours') + ' of movies' : p.total === 1 ? 'movie' : 'movies'), p.hours ? line('rw-small', plural(p.total, 'movie') + (p.hours >= 36 ? '. That’s ' + (p.hours / 24).toFixed(1).replace('.0', '') + ' full days.' : '')) : '']; },
+    genre: p => { const top = p.genres[0][1]; return [line('rw-small', 'Your favourite genre'), line('rw-huge', p.genres[0][0]), el('div', { class: 'rw-rows' }, ...p.genres.map(([g, n]) => el('div', {}, el('span', { text: g }), el('b', { text: n }), el('i', { style: 'width:' + n / top * 100 + '%' }))))]; },
+    months: p => { const m = (i, how) => new Date(y, i, 1).toLocaleDateString(undefined, { month: how }); return [line('rw-small', 'Your busiest month'), line('rw-huge', m(p.best, 'long')), line('rw-big hi', plural(p.most, 'movie')), el('div', { class: 'rw-months', 'aria-hidden': 'true' }, ...p.months.map((n, i) => el('span', { class: i === p.best ? 'on' : null }, el('i', { style: 'height:' + Math.max(3, n / p.most * 100) + '%' }), m(i, 'narrow'))))]; },
+    person: p => [line('rw-small', p.role === 'actor' ? 'You kept running into' : 'Your most watched director'), line('rw-huge', p.name), line('rw-big hi', (p.role === 'actor' ? 'in ' : '') + plural(p.films.length, 'movie')), el('div', { class: 'rw-trio' }, ...p.films.slice(0, 3).map(poster))],
+    longest: p => [line('rw-small', 'Your longest movie'), el('div', { class: 'rw-one' }, poster(p.film)), line('rw-big', p.film.title), line('rw-big hi', length(p.film.info.mins))],
+    again: p => [line('rw-small', 'You couldn’t let go of'), el('div', { class: 'rw-one' }, poster(p.film)), line('rw-big', p.film.title), line('rw-big hi', 'Watched ' + times(p.times) + ' ' + when)],
+    best: p => [line('rw-small', p.films.length > 1 ? 'The ones you loved most' : 'The one you loved most'), el('div', { class: 'rw-best n' + p.films.length }, ...p.films.map(m => el('div', {}, poster(m), el('b', { text: m.title }), el('span', { class: 'hi', text: stars(m) }))))],
+    end: () => shareCard(y, sums)
+  };
+  const bars = el('div', { class: 'rw-bars', 'aria-hidden': 'true' }, ...pages.map(() => el('i', {}, el('u')))), stage = el('div', { class: 'rw-stage', role: 'status' }), shut = el('button', { class: 'glass round', 'aria-label': 'Close' }, icon('close'));
+  const panel = el('div', { class: 'rewind', role: 'dialog', 'aria-modal': 'true', 'aria-label': name + ' in movies', tabindex: '-1' }, stage, bars, shut), node = el('div', { class: 'layer' }, panel), l = pushLayer(node, { close });
+  let at = -1, clock = null, down = null, shift = 0;
+  function close() {
+    if (!layers.includes(l)) return;
+    clock?.cancel();
+    removeEventListener('keydown', keys); document.removeEventListener('visibilitychange', rest);
+    dropLayer(l);
+    move(panel, [{ transform: `translateY(${shift}px)`, opacity: 1 }, { transform: `translateY(${shift + 120}px)`, opacity: 0 }], 260).onfinish = () => node.remove();
+  }
+  function go(n) {
+    if (n < 0) n = 0;
+    if (n >= pages.length || n === at) { if (n === at) play(); return; }
+    at = n;
+    clock?.cancel(); clock = null;
+    [...bars.children].forEach((b, i) => { b.className = i < n ? 'done' : ''; });
+    const page = pages[n];
+    panel.dataset.page = page.kind;
+    stage.replaceChildren(el('div', { class: 'rw-page ' + page.kind }, ...draw[page.kind](page)));
+    if (!calm.matches) [...stage.firstChild.children].forEach((c, i) => c.animate([{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }], { duration: 600, delay: i * 130, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
+    play();
+  }
+  // The last page stays. With reduced motion, pages only turn with a tap.
+  function play() {
+    clock?.cancel(); clock = null;
+    const u = bars.children[at].firstChild;
+    if (pages[at].kind === 'end' || calm.matches) { bars.children[at].className = 'done'; return; }
+    clock = u.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: PAGE_TIME, fill: 'forwards' });
+    clock.onfinish = () => go(at + 1);
+  }
+  const keys = e => { if (layers.at(-1) !== l) return; if (e.key === 'ArrowRight') go(at + 1); if (e.key === 'ArrowLeft') go(at - 1); };
+  const rest = () => document.hidden ? clock?.pause() : clock?.play();
+  addEventListener('keydown', keys); document.addEventListener('visibilitychange', rest);
+  // A short tap turns the page, holding stops the clock.
+  stage.onpointerdown = e => { if (e.target.closest('button')) return; down = { x: e.clientX, y: e.clientY, t: Date.now() }; clock?.pause(); };
+  stage.onpointerup = e => { const d = down; down = null; if (!d) return; if (Date.now() - d.t < 350 && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 12) { tick(); go(e.clientX - panel.getBoundingClientRect().left < panel.offsetWidth * .33 ? at - 1 : at + 1); } else clock?.play(); };
+  stage.onpointercancel = () => { down = null; clock?.play(); };
+  shut.onclick = close;
+  pull(panel, { scroller: () => stage, onMove: d => { shift = d; panel.style.transform = `translateY(${d}px)`; }, onEnd: out => { if (out) return close(); panel.style.transform = ''; move(panel, [{ transform: `translateY(${shift}px)` }, { transform: 'none' }], 380).onfinish = e => e.target.cancel(); shift = 0; clock?.play(); } });
+  move(panel, [{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], 380).onfinish = e => e.target.cancel();
+  go(0);
+  panel.focus({ preventScroll: true });
 }
 
 /* ---------- themes: each device keeps its own ---------- */
