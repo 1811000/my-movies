@@ -13,6 +13,8 @@ function cleanExtra(e) {
   if (e?.rating >= .5 && e.rating <= 5) o.rating = e.rating;
   if (typeof e?.note === 'string' && e.note) o.note = e.note.slice(0, 2000);
   if (time(e?.pin)) o.pin = e.pin;
+  const seen = Array.isArray(e?.seen) ? e.seen.filter(time).slice(-100) : [];   // earlier times it was watched
+  if (seen.length) o.seen = seen;
   return o;
 }
 

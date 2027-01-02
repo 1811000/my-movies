@@ -53,18 +53,31 @@ export function count(list) {
 // A movie watched on an unknown day keeps the smallest time there is, which the sync server and older versions accept as watched.
 export const NO_DATE = 1, dated = t => t > 1e9;
 
+// Every time a movie was watched, oldest first. The latest is `watchedAt`; earlier ones are in `extra.seen`,
+// where they also stay when the movie goes back on My List to be watched again.
+export const views = m => [...(m.extra?.seen || []), ...(m.watchedAt ? [m.watchedAt] : [])].sort((a, b) => a - b);
+export const withViews = (m, list) => { const all = [...list].sort((a, b) => a - b), last = all.pop() || null; return { ...m, watchedAt: last, extra: cleanExtra({ ...m.extra, seen: all }) }; };
+const inYear = (t, year) => !year || (dated(t) && new Date(t).getFullYear() === year);
+
 // Without a year: everything ever watched, movies without a date included.
-export const watched = (movies, year) => movies.filter(m => m.watchedAt && (!year || (dated(m.watchedAt) && new Date(m.watchedAt).getFullYear() === year)));
+export const watched = (movies, year) => movies.filter(m => views(m).some(t => inYear(t, year)));
+// A movie watched twice counts twice in the movies, hours and months, and once in the genres and directors.
 export function stats(movies, year) {
-  const all = watched(movies, year), rated = all.filter(m => m.extra?.rating);
-  const months = Array(12).fill(0);
-  for (const m of all) if (dated(m.watchedAt)) months[new Date(m.watchedAt).getMonth()]++;
+  const all = watched(movies, year), rated = all.filter(m => m.extra?.rating), months = Array(12).fill(0);
+  let total = 0, mins = 0;
+  for (const m of all) for (const t of views(m)) if (inYear(t, year)) { total++; mins += m.info?.mins || 0; if (dated(t)) months[new Date(t).getMonth()]++; }
   return {
-    total: all.length, hours: Math.round(all.reduce((s, m) => s + (m.info?.mins || 0), 0) / 60),
+    total, hours: Math.round(mins / 60),
     average: rated.length ? rated.reduce((s, m) => s + m.extra.rating, 0) / rated.length : 0, months,
     genres: count(all.flatMap(m => m.info?.genres || [])).slice(0, 5), directors: count(all.flatMap(m => m.info?.director || [])).slice(0, 3),
     best: rated.sort((a, b) => b.extra.rating - a.extra.rating)[0] || null
   };
+}
+
+// How a yearly goal is going: how full the bucket is, and how many movies ahead (or behind, below zero) of an even pace.
+export function pace(done, goal, now = new Date()) {
+  const start = new Date(now.getFullYear(), 0, 1), end = new Date(now.getFullYear() + 1, 0, 1);
+  return { full: goal ? Math.min(1, done / goal) : 0, ahead: done - Math.floor(goal * (now - start) / (end - start)) };
 }
 
 // Films from `pool` that fit what was saved, watched and loved. A low rating counts against a genre.
@@ -99,5 +112,7 @@ export function cleanExtra(e) {
   if (e.rating >= .5 && e.rating <= 5) o.rating = Math.round(e.rating * 2) / 2;
   if (typeof e.note === 'string' && e.note) o.note = e.note.slice(0, 2000);
   if (Number.isFinite(e.pin) && e.pin > 0) o.pin = e.pin;
+  const seen = Array.isArray(e.seen) ? e.seen.filter(t => Number.isFinite(t) && t > 0).slice(-100) : [];
+  if (seen.length) o.seen = seen;
   return o;
 }

@@ -159,6 +159,27 @@ test('the popcorn time follows the year chosen in the stats', async () => {
   await p.click('#statsBtn'); await p.click('.sheet .chip:has-text("All time")'); assert.equal(await time(), all);
   await p.done();
 });
+test('a second viewing counts twice and the first day stays', async () => {
+  const p = await open({ saved: [old('Heat', 1, { watchedAt: Date.UTC(2026, 11, 20, 12) })] });
+  await until(async () => (await p.db()).every(m => m.info), 'details');
+  await p.click('[data-tab=seen]'); await p.click('#seen .tile'); await p.click('.acts .btn:has-text("Watched again")'); await p.click('.sheet .line:has-text("Today")');
+  await until(async () => (await p.db())[0].extra.seen?.length === 1, 'earlier day kept'); await until(async () => /Also watched[\s\S]*Dec 20, 2026/.test(await p.innerText('.detail')), 'the earlier day is shown');
+  await p.click('.acts .btn:has-text("Watch later")'); await until(async () => { const m = (await p.db())[0]; return m.watchedAt === null && m.extra.seen.length === 2; }, 'on My List, days kept');
+  await p.click('.detail .top-x.l'); await p.waitForSelector('.detail', { state: 'detached' });
+  assert.match(await p.innerText('#statsCard'), /2 movies, 3 hours/);
+  await p.click('#undo'); await until(async () => (await p.db())[0].watchedAt, 'undone'); assert.match(await p.innerText('#seen'), /Watched twice/);
+  await p.done();
+});
+test('a yearly goal and the card to share', async () => {
+  const p = await open({ saved: [old('Heat', 1, { watchedAt: Date.now(), extra: { rating: 5 } }), old('Up', 2)] });
+  await until(async () => (await p.db()).every(m => m.info), 'details');
+  await p.click('[data-tab=seen]'); await p.click('#goalCard'); await p.click('.sheet .btn:has-text("−10")'); await p.click('.sheet .btn:has-text("Save goal")');
+  assert.match(await p.innerText('#goalCard'), /1 of 40 movies/);
+  await p.reload(); await p.click('[data-tab=seen]'); assert.match(await p.innerText('#goalCard'), /1 of 40 movies/);
+  await p.click('#statsCard'); await p.click('.sheet .btn.wide'); await p.waitForSelector('.year-card[src^="data:image/png"]');
+  const got = p.waitForEvent('download'); await p.locator('.sheet').last().locator('.btn:has-text("Share")').click(); assert.match((await got).suggestedFilename(), /^popcorn-.*png$/);
+  await p.done();
+});
 test('without internet the list opens and movies can still be added', async () => {
   const p = await open({ saved: [old('Heat', 1)], online: false });
   assert.equal(await p.innerText('#heroTitle'), 'Heat');
