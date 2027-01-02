@@ -204,15 +204,14 @@ test('a yearly goal and the card to share', async () => {
   await p.click('#goalCard'); await p.waitForSelector('.sheet .hit'); assert.equal(await p.locator('.sheet .hit').count(), 1); assert.match(await p.innerText('.sheet'), /1 of 40[\s\S]*Heat[\s\S]*Watched /);
   await p.click('.sheet .hit .tile'); await p.waitForSelector('.detail'); await p.click('.detail .top-x.l'); await p.waitForSelector('.detail', { state: 'detached' });
   await p.click('.sheet .chip:has-text("Change goal")'); await p.click('.sheet .btn:has-text("+1") >> nth=0'); await p.click('.sheet .btn:has-text("Save goal")'); await until(async () => /1 of 41 movies/.test(await p.innerText('#goalCard')), 'goal changed'); await p.waitForSelector('.sheet', { state: 'detached' });
-  await p.click('#statsCard'); await p.click('.sheet .btn.wide'); await p.waitForSelector('.year-card[src^="data:image/png"]');
-  const got = p.waitForEvent('download'); await p.locator('.sheet').last().locator('.btn:has-text("Share")').click(); assert.match((await got).suggestedFilename(), /^popcorn-.*png$/);
+  await p.click('#statsCard'); await p.click('.sheet .btn.wide'); await p.waitForSelector('.rewind'); for (let i = 0; i < 12 && !await p.locator('.rw-page.end').count(); i++) { await p.keyboard.press('ArrowRight'); await p.waitForTimeout(40); } await p.waitForSelector('.year-card[src^="data:image/png"]');
+  const got = p.waitForEvent('download'); await p.locator('.rw-page .btn:has-text("Share")').click(); assert.match((await got).suggestedFilename(), /^popcorn-.*png$/);
   await p.done();
 });
 test('the year in review turns with a tap, says what is true, and closes', async () => {
   const at = (m, d) => new Date(2026, m, d, 12).getTime(), p = await open({ saved: [old('Heat', 1, { watchedAt: at(2, 1), extra: { rating: 5 } }), old('Up', 2, { watchedAt: at(2, 9), extra: { rating: 4, seen: [at(1, 2)] } }), old('Her', 3, { watchedAt: at(6, 1) }), old('Dune', 4, { watchedAt: Date.now() })] });
   await until(async () => (await p.db()).every(m => m.info), 'details');
-  await p.click('[data-tab=seen]'); assert.equal(await p.locator('#lookBack:visible').count(), 0); await p.goto(url + '?review'); await p.waitForSelector('#search:enabled');
-  await p.click('[data-tab=seen]'); await p.click('#statsCard'); await p.click('.sheet .chip:has-text("2026")'); await p.click('.sheet .btn:has-text("Your 2026 in movies")');
+  await p.click('[data-tab=seen]'); await p.waitForSelector('#lookBack:visible'); await p.click('#statsCard'); await p.click('.sheet .chip:has-text("2026")'); await p.click('.sheet .btn:has-text("Your 2026 in movies")');
   const text = async () => (await p.innerText('.rw-page')).replace(/\s+/g, ' ').trim(), box = await p.locator('.rewind').boundingBox(), tap = x => p.mouse.click(box.x + box.width * x, box.y + box.height / 2), kind = k => p.waitForSelector('.rw-page.' + k);
   assert.match(await text(), /Your 2026 in movies/); await tap(.8); await kind('time'); assert.match(await text(), /4 movies/); await tap(.8); await kind('genre'); await tap(.1); await kind('time'); await tap(.8); await tap(.8);
   await kind('months'); assert.match(await text(), /busiest month March 2 movies/); await tap(.8); await kind('person'); assert.match(await text(), /One Actor in 3 movies/); await tap(.8); await kind('longest'); await tap(.8); await kind('again'); assert.match(await text(), /Up Watched twice in 2026/);
@@ -507,4 +506,27 @@ test('missing posters come from inside the app, and the photo search never runs 
   await p.waitForSelector('.find .hit[data-film] .pic img.on[src^="posters/tt"]');
   assert.match(await p.textContent('.find .hit[data-film] b'), /نص السنة/);
   assert.deepEqual(p.errors, []);
+});
+test('movie night: only movies that fit the time, and when it would end', async () => {
+  const p = await open({ saved: [old('Heat', 1), old('Inception', 2), old('Dune', 3)] });
+  await until(async () => (await p.db()).every(m => m.info), 'details');
+  const mins = Object.fromEntries((await p.db()).map(m => [m.title, m.info.mins]));
+  await p.click('#heroPick'); await p.waitForSelector('.won .ends'); assert.match(await p.innerText('.won .ends'), /ends at \d/);
+  for (const [name, most] of [['1½ h', 90], ['2 h', 120], ['2½ h', 150]]) {
+    await p.click(`.sheet .chip:text-is("${name}")`); const any = Object.values(mins).some(n => n <= most);
+    await p.waitForSelector(any ? '.won b' : '.spin .soft'); if (any) assert.ok(mins[await p.innerText('.won b')] <= most);
+  }
+  await p.done();
+});
+test('the Egyptian section: a row in Discover, its own page with stars, and series found in Arabic', async () => {
+  const p = await open();
+  await p.click('[data-tab=discover]'); await p.waitForSelector('#filmRows .shelf h2:has-text("Egyptian movies")');
+  await p.click('#filmRows [aria-label="See all: Egyptian movies"]'); await p.waitForSelector('#filmEgypt .shelf h2:has-text("Mona Zaki")');
+  assert.equal(await p.locator('#filmRows:visible, #filmGrid:visible').count(), 0); assert.ok(await p.locator('#filmEgypt .card').count() > 300);
+  await p.click('#filmEgypt .card .quick >> nth=0'); await until(async () => (await p.db()).length === 1, 'added');
+  await p.click('#filmEgypt [aria-label="See all: Adel Imam"]'); await p.waitForSelector('.sheet h2:has-text("Adel Emam")'); await p.keyboard.press('Escape'); await p.waitForSelector('.sheet', { state: 'detached' });
+  await p.click('#filmGenres .chip:has-text("Horror")'); await p.waitForSelector('#filmGrid .card'); assert.ok(!await p.isVisible('#filmEgypt'));
+  await p.click('#filmGenres .chip:has-text("Horror")'); assert.ok(await p.isVisible('#filmRows'));
+  await p.click('[data-tab=series]'); await p.click('#search'); await p.fill('.find input', 'جراند اوتيل'); await p.waitForSelector('.find .hit[data-show]'); assert.match(await p.innerText('.find .hit b'), /جراند/);
+  await p.done();
 });
