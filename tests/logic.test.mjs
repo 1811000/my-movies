@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace } from '../logic.js';
+import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace, wait, trimShow, progress, readShows } from '../logic.js';
 
 const film = (name, more) => ({ id: 'tt1', name, year: '2000', genres: [], rating: 7, mins: 100, director: [], ...more });
 test('titles and lengths', () => {
@@ -57,4 +57,17 @@ test('every viewing counts, in its own year', () => {
 test('the yearly goal knows the plan', () => {
   const mid = new Date(2027, 6, 2, 12);
   assert.deepEqual([pace(30, 50, mid), pace(20, 50, mid).ahead, pace(60, 50, mid).full, pace(3, 0, mid).full], [{ full: .6, ahead: 5 }, -5, 1, 0]);
+});
+test('films that are not out yet', () => {
+  const now = new Date(2027, 0, 2, 23, 30);
+  assert.deepEqual([wait({ out: '2027-01-03' }, now), wait({ out: '2027-01-02' }, now), wait({ out: '', year: '2028' }, now), wait({ year: '2027' }, now), wait(null, now)], [1, null, Infinity, null, null]);
+});
+test('a series knows the next episode', () => {
+  const v = (season, episode, released) => ({ season, episode, released, name: 'E' + episode }), info = trimShow({ id: 'tt5', name: 'S', status: 'Continuing', videos: [v(2, 1, '2030-01-01'), v(1, 2, '2020-01-02'), v(1, 1, '2020-01-01'), v(1, 1, '2020-01-01'), v(0, 1, '2019-01-01'), null] }), now = Date.UTC(2027, 0, 2);
+  assert.equal(info.eps.length, 3);
+  const at = done => { const p = progress({ info, done }, now); return [p.kind, p.next?.e, p.left, p.count, p.soon?.s]; };
+  assert.deepEqual([at({}), at({ '1-1': 1 }), at({ '1-1': 1, '1-2': 1 })], [['watch', 1, 2, 0, 2], ['watch', 2, 1, 1, 2], ['wait', undefined, 0, 2, 2]]);
+  assert.equal(progress({ info: { ...info, going: false, eps: info.eps.slice(0, 2) }, done: { '1-1': 1, '1-2': 1 } }, now).kind, 'done');
+  assert.deepEqual(readShows('{}'), []);
+  assert.deepEqual(readShows(JSON.stringify({ series: [{ id: 'tt5', title: 'S', added: 9, done: { '1-1': 5, bad: 1 } }, { id: 'x' }] })), [{ id: 'tt5', title: 'S', added: 9, poster: null, info: null, done: { '1-1': 5 } }]);
 });

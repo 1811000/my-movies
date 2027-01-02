@@ -16,6 +16,8 @@ A movie list for the iPhone Home Screen: https://1811000.github.io/my-movies/ (G
 
 **Storage, never rename:** IndexedDB `my-movies`, store `movies`: `{ id, title, watchedAt, photo, added, extra: { imdb, rating, note, pin, seen }, info, dirty }`. `watchedAt: 1` means watched on an unknown day. `seen` lists earlier times it was watched. `info` is a copy of the film's details and is not synced; `_sync` holds the sync code. `localStorage` `my-movies.prefs` holds the theme, sorting, recent searches, the year shown in the stats and the yearly goal.
 
+Series live apart, in IndexedDB `popcorn-series`, store `series`: `{ id, title, poster, added, info, at, done: { "season-episode": time } }`. They are in the backup but not in syncing: an older sync server would turn them into movies.
+
 Movie details and posters come from Cinemeta (Stremio's public library, no key). Photos for movies it doesn't know come from the shared `dailyjoy-push` Worker (`/photo`).
 
 Themes: one `[data-theme=…]` line of colours at the top of `app.css` and one name in `THEMES` in `app.js`. Use the colour names, never a fixed colour, except for text on pictures.

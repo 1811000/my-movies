@@ -19,12 +19,45 @@ export function trim(m) {
   const trailer = (m.trailerStreams?.[0]?.ytId) || m.trailers?.[0]?.source;
   return {
     id: m.id || m.imdb_id, name: m.name.slice(0, 200), year: (String(m.releaseInfo || m.year || '').match(/\d{4}/) || [''])[0],
+    out: /^\d{4}-\d\d-\d\d/.test(m.released || '') ? m.released.slice(0, 10) : '',
     poster: https(m.poster), back: https(m.background), logo: https(m.logo),
     about: typeof m.description === 'string' ? m.description.slice(0, 1500) : '', mins: minutes(m.runtime),
     genres: words(m.genres || m.genre, 5), rating: parseFloat(m.imdbRating) || 0,
     cast: words(m.cast, 8), director: words(m.director, 3),
     trailer: /^[\w-]{6,20}$/.test(trailer || '') ? trailer : null, awards: typeof m.awards === 'string' && m.awards !== 'N/A' ? m.awards.slice(0, 200) : ''
   };
+}
+
+// Whole days from today until a day written as 2027-12-17.
+export const daysTo = (iso, now = new Date()) => { const [y, m, d] = iso.split('-').map(Number); return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5); };
+// Null for a film that is out. Otherwise the days left, or Infinity when only its year is known.
+export function wait(f, now = new Date()) {
+  if (f?.out) { const n = daysTo(f.out, now); return n > 0 ? n : null; }
+  return f?.year > now.getFullYear() ? Infinity : null;
+}
+
+/* Series. An episode is { s, e, name, at }, `at` being when it airs in milliseconds, 0 when nobody knows. */
+export function trimShow(m) {
+  const f = trim(m);
+  if (!f) return null;
+  const seen = new Set(), eps = (Array.isArray(m.videos) ? m.videos : []).map(v => ({ s: v?.season, e: v?.episode ?? v?.number, name: typeof v?.name === 'string' ? v.name.slice(0, 200) : '', at: Date.parse(v?.released || v?.firstAired) || 0 }))
+    // Season 0 holds specials and extras.
+    .filter(v => Number.isInteger(v.s) && Number.isInteger(v.e) && v.s > 0 && v.e > 0 && !seen.has(key(v)) && seen.add(key(v))).sort((a, b) => a.s - b.s || a.e - b.e);
+  return { ...f, years: String(m.releaseInfo || m.year || '').slice(0, 12), going: m.status === 'Continuing', eps };
+}
+export const key = v => v.s + '-' + v.e;
+// Where someone is in a series. `done` maps an episode's key to when it was ticked.
+export function progress(show, now = Date.now()) {
+  const eps = show.info?.eps || [], done = show.done || {}, aired = eps.filter(v => v.at && v.at <= now), left = aired.filter(v => !done[key(v)]);
+  const soon = eps.filter(v => v.at > now).sort((a, b) => a.at - b.at)[0] || null, count = eps.filter(v => done[key(v)]).length;
+  return { next: left[0] || null, left: left.length, aired: aired.length, count, soon, kind: !eps.length || left.length ? 'watch' : soon || show.info.going ? 'wait' : 'done' };
+}
+export function readShows(text) {
+  const d = JSON.parse(text);
+  return (Array.isArray(d?.series) ? d.series : []).filter(x => x && /^tt\d+$/.test(x.id) && typeof x.title === 'string' && x.title).map(x => ({
+    id: x.id, title: x.title.slice(0, 200), added: x.added > 0 ? x.added : Date.now(), poster: https(x.poster), info: null,
+    done: Object.fromEntries(Object.entries(x.done || {}).filter(([k, t]) => /^\d+-\d+$/.test(k) && Number.isFinite(t) && t > 0))
+  }));
 }
 
 // Finds the film a typed title means, or nothing when unsure. "Dune 2021" and "Dune (1984)" pick the year.
