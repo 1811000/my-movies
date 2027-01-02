@@ -28,11 +28,11 @@ const ep = (season, episode, released, name) => ({ season, episode, released, na
 const SHOW = { id: 'tt3000001', name: 'Severance', releaseInfo: '2022–', status: 'Continuing', runtime: '50 min', genres: ['Drama'], poster: 'https://images.metahub.space/poster/small/tt3000001/img', videos: [ep(0, 1, '2022-01-01', 'Special'), ep(1, 1, '2022-02-18', 'Good News'), ep(1, 2, '2022-02-18', 'Half Loop'), ep(2, 1, '2025-01-17', 'Hello'), ep(2, 2, '2099-01-01', 'Later')] };
 const OTHER = { id: 'tt3000002', name: 'Sherlock', releaseInfo: '2010', genres: ['Crime'], poster: 'https://images.metahub.space/poster/small/tt3000002/img' };
 const SEED = { movie: [{ id: 'tt2000001', name: 'Shrek 5', year: '2099', out: '', poster: SOON.poster }, { id: 'tt2000009', name: 'Long out', year: '2020', out: '2020-01-01', poster: SOON.poster }], series: [] };
-const NEXT = { id: 'tt3000003', name: 'The Pitt', releaseInfo: '2025–', status: 'Continuing', genres: ['Drama'], poster: 'https://images.metahub.space/poster/small/tt3000003/img', videos: [ep(1, 1, '2025-01-09', 'One'), ep(2, 1, '2099-03-08', 'Back'), ep(2, 2, '2099-03-15', 'More')] };
+const NEXT = { id: 'tt3000003', name: 'The Pitt', releaseInfo: '2025–', status: 'Continuing', genres: ['Drama'], poster: 'https://images.metahub.space/poster/small/tt3000003/img', videos: [ep(1, 1, '2025-01-09', 'One'), ep(2, 1, '2099-03-08T23:00:00.000Z', 'Back'), ep(2, 2, '2099-03-15', 'More')] };
 const COMET = { ...SOON, id: 'tt2000002', name: 'Comet', released: '2099-01-02T00:00:00.000Z' };
 const svg = id => `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="hsl(${id % 14 * 26} 55% 35%)"/><circle cx="130" cy="120" r="70" fill="hsl(${id % 14 * 26 + 50} 70% 60%)"/></svg>`;
 async function open({ saved = [], online = true, ctx, sync } = {}) {
-  ctx ??= await browser.newContext({ ...devices['iPhone 15'], serviceWorkers: 'block', reducedMotion: 'reduce' });
+  ctx ??= await browser.newContext({ ...devices['iPhone 15'], timezoneId: 'Africa/Cairo', serviceWorkers: 'block', reducedMotion: 'reduce' });
   const page = await ctx.newPage(); page.errors = []; page.setDefaultTimeout(5000); page.online = online; page.asked = [];
   page.on('pageerror', e => page.errors.push(e.message));
   await ctx.route('**/coming.json', r => r.fulfill({ json: SEED }));
@@ -50,7 +50,7 @@ async function open({ saved = [], online = true, ctx, sync } = {}) {
       const list = q ? LIB.filter(f => f.name.toLowerCase().includes(q[1].toLowerCase())).map(({ id, name, releaseInfo, poster }) => ({ id, name, releaseInfo, poster })) : g ? (g[2] ? [] : LIB.filter(f => f.genres.includes(g[1]))) : LIB;
       return r.fulfill({ headers, json: one ? { meta: LIB.find(f => f.id === one[1]) } : { metas: list } });
     }
-    if (u.hostname === 'query.wikidata.org') { page.asked.push('wikidata'); return page.noWiki ? r.abort() : r.fulfill({ headers, json: { results: { bindings: [{ id: { value: 'tt2000002' } }, { id: { value: 'nonsense' } }] } } }); }
+    if (u.hostname === 'query.wikidata.org') { page.asked.push('wikidata'); return page.noWiki ? r.abort() : r.fulfill({ headers, json: { results: { bindings: [{ id: { value: 'tt2000002' }, egypt: { value: '2099-01-05T00:00:00Z' } }, { id: { value: 'nonsense' } }] } } }); }
     if (u.hostname.startsWith('my-movies-sync') && sync) {
       if (r.request().method() === 'OPTIONS') return r.fulfill({ headers });
       const a = await sync(new Request('http://x' + u.pathname, { method: 'POST', body: r.request().postData() }));
@@ -243,8 +243,9 @@ test('Discover shows what is coming soon, and refreshes it once a day', async ()
   const p = await open({ saved: [old('Heat', 1)] }), names = sel => p.$$eval(sel + ' .coming .cap', n => n.map(x => x.textContent));
   await p.click('[data-tab=discover]'); await until(async () => (await names('#filmRows')).join() === 'Comet,Shrek 5', 'the new film, in order, and no film that is out');
   assert.match(await p.innerText('#filmRows .coming'), /30 Jun 2099|Jun 30, 2099/);
+  assert.match(await p.innerText('#filmRows .coming .card:has-text("Comet")'), /(5 Jan|Jan 5,) 2099, Egypt/);
   await p.click('#filmRows .coming .card:has-text("Comet") .quick'); await until(async () => (await p.db()).some(m => m.title === 'Comet'), 'added');
-  await p.click('[data-tab=series]'); await p.click('#showBrowse'); await until(async () => (await names('#showRows')).join() === 'The Pitt', 'the next season'); assert.match(await p.innerText('#showRows .coming'), /Season 2/);
+  await p.click('[data-tab=series]'); await p.click('#showBrowse'); await until(async () => (await names('#showRows')).join() === 'The Pitt', 'the next season'); assert.match(await p.innerText('#showRows .coming'), /Season 2\s+(9 Mar|Mar 9), 1:00\sAM/);
   const asked = () => p.asked.filter(a => a === 'wikidata').length; assert.equal(asked(), 1);
   await p.reload(); await p.waitForSelector('#search:enabled'); await p.click('[data-tab=discover]'); await p.waitForSelector('#filmRows .coming .card'); await p.waitForTimeout(300); assert.equal(asked(), 1);
   await p.evaluate(async () => { const c = await caches.open('my-movies-data'), k = 'https://popcorn.local/coming-movie', d = await (await c.match(k)).json(); await c.put(k, new Response(JSON.stringify({ ...d, at: d.at - 25 * 36e5 }))); });
