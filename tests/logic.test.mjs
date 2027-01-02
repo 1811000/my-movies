@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace, wait, trimShow, progress, readShows, part, stem, ownSeries, inOrder, storyPages, lookBack, works, setName, byDay } from '../logic.js';
+import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace, wait, trimShow, progress, readShows, part, stem, ownSeries, inOrder, diary, nextPair, fight, ranking, readBattle, storyPages, lookBack, works, setName, byDay } from '../logic.js';
 
 const film = (name, more) => ({ id: 'tt1', name, year: '2000', genres: [], rating: 7, mins: 100, director: [], ...more });
 test('titles and lengths', () => {
@@ -106,4 +106,19 @@ test('the year in review leaves out pages with nothing to say', () => {
   assert.deepEqual(all.map(p => p.kind), ['start', 'time', 'genre', 'months', 'person', 'longest', 'best', 'end']);
   assert.equal(all[4].role, 'director'); assert.equal(all[5].film.title, 'A'); assert.deepEqual(all[6].films.map(f => f.title), ['A']);
   assert.deepEqual([new Date(2026, 11, 3), new Date(2027, 0, 2), new Date(2027, 4, 1)].map(lookBack), [2026, 2026, 0]);
+});
+
+test('the diary puts every viewing on its day', () => {
+  const at = (y, mo, d) => new Date(y, mo, d, 12).getTime(), a = { id: 'a', watchedAt: at(2026, 11, 31), extra: { seen: [at(2026, 1, 28), at(2026, 1, 28) + 5] }, info: { mins: 100 } }, b = { id: 'b', watchedAt: at(2026, 11, 31) }, c = { id: 'c', watchedAt: 1 };
+  const got = diary([a, b, c]);
+  assert.deepEqual(got.map(x => [x.year, x.month, x.days.length]), [[2026, 11, 31], [2026, 1, 28]]);
+  assert.deepEqual(got[0].days[30].map(m => m.id), ['a', 'b']); assert.equal(got[1].days[27].length, 1);
+});
+test('the battle finds the order someone has in mind', () => {
+  const all = Array.from({ length: 12 }, (_, i) => ({ id: 'm' + i, watchedAt: 2e12 })); let b = {}, seed = 7; const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  assert.equal(nextPair(all.slice(0, 1), b), null);
+  for (let i = 0; i < 80; i++) { const [x, y] = nextPair(all, b, rand); assert.notEqual(x, y); b = fight(b, x, y, +x.id.slice(1) < +y.id.slice(1) ? 1 : 0); }
+  const order = ranking(all, b).map(m => +m.id.slice(1)); assert.equal(order.length, 12);
+  assert.ok(order.slice(0, 3).every(n => n < 5), order.join()); assert.ok(order.every((n, i) => Math.abs(n - i) < 5), order.join());
+  assert.deepEqual(readBattle(JSON.parse(JSON.stringify(b))), b); assert.equal(readBattle({ score: { x: ['bad', 1] } }), null); assert.equal(readBattle(undefined), null);
 });

@@ -1,4 +1,4 @@
-import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, wait, showing, daysTo, trimShow, progress, key, readShows, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra, part, stem, planned, ownSeries, inOrder, works, setName, byDay, storyPages, lookBack } from './logic.js';
+import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, wait, showing, daysTo, trimShow, progress, key, readShows, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra, part, stem, planned, ownSeries, inOrder, works, setName, byDay, storyPages, lookBack, diary, nextPair, fight, ranking, readBattle } from './logic.js';
 
 const PHOTO_API = 'https://dailyjoy-push.asser1811.workers.dev/photo';
 const SYNC_API = 'https://my-movies-sync.asser1811.workers.dev';
@@ -486,7 +486,8 @@ function render() {
   });
   drawGoal();
   drawSets();
-  const past = lookBack(), review = past && watched(movies, past).length > 2;
+  drawFun();
+  const past = lookBack(), review = REVIEW && past && watched(movies, past).length > 2;
   $('lookBack').hidden = !review;
   if (review && $('lookBack').dataset.y !== String(past)) { $('lookBack').dataset.y = past; $('lookBack').replaceChildren(el('span', {}, el('b', { text: 'Your ' + past + ' in movies' }), 'Your year in review is ready'), icon('play')); $('lookBack').onclick = () => openStory(past); }
   const ever = watched(movies).length > 0;
@@ -1517,7 +1518,7 @@ function openStats() {
           num(s.total, s.total === 1 ? 'movie' : 'movies', s.total ? behind(title('Watched'), () => true, newest, watchDay) : null),
           num(s.hours, s.hours === 1 ? 'hour' : 'hours', s.hours ? behind(title('Longest first'), m => m.info?.mins, (a, b) => b.info.mins - a.info.mins, m => length(m.info.mins)) : null),
           num(s.average ? s.average.toFixed(1) : '–', 'average stars', s.average ? behind(title('Your stars'), m => m.extra?.rating, (a, b) => b.extra.rating - a.extra.rating, stars) : null)),
-        s.total ? el('button', { class: 'btn white wide', style: 'margin-bottom:16px', onclick: () => { openStory(y); } }, icon('play'), y ? 'Your ' + y + ' in movies' : 'Your life in movies') : '',
+        s.total ? el('button', { class: 'btn white wide', style: 'margin-bottom:16px', onclick: () => { openYear(y); } }, icon(REVIEW ? 'play' : 'share'), (REVIEW ? 'Your ' : 'My ') + (y || 'life') + ' in movies') : '',
         ...(y ? [el('h3', { class: 'soft', style: 'font-size:15px', text: 'Movies each month' }),
         el('div', { class: 'bars' }, ...s.months.map((n, i) => {
           const d = new Date(y, i, 1), name = d.toLocaleDateString(undefined, { month: 'long' });
@@ -1593,6 +1594,84 @@ function openGoal() {
   });
 }
 
+/* ---------- the diary: a calendar with the posters of what was watched ---------- */
+const WEEK = (() => { try { const l = new Intl.Locale(navigator.language); return (l.getWeekInfo?.() || l.weekInfo).firstDay % 7; } catch { return 0; } })();   // 0 is Sunday; the phone's region decides
+function openDiary() {
+  tick();
+  openSheet('Movie diary', box => {
+    let shape = '';
+    const draw = () => {
+      const months = diary(movies), now = JSON.stringify(months.map(x => [x.year, x.month, x.days.map(d => d.map(m => [m.id, m.title, (m.photo || m.info?.poster || m.poster || '').slice(-60)]))]));
+      if (now === shape) return;
+      shape = now;
+      const names = Array.from({ length: 7 }, (_, i) => new Date(2023, 0, 1 + (WEEK + i) % 7).toLocaleDateString(undefined, { weekday: 'narrow' })), loose = movies.filter(m => m.watchedAt && !views(m).some(dated)).length;
+      box.replaceChildren(...months.map(x => {
+        const at = d => new Date(x.year, x.month, d, 12), skip = (new Date(x.year, x.month, 1).getDay() - WEEK + 7) % 7;
+        return el('section', { class: 'dy' }, el('div', { class: 'dy-head' }, el('h3', { text: at(1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) }), el('span', { class: 'soft', text: plural(x.total, 'movie') + (x.mins ? ', ' + length(x.mins) : '') })),
+          el('div', { class: 'dy-week', 'aria-hidden': 'true' }, ...names.map(n => el('span', { text: n }))),
+          el('div', { class: 'dy-days' }, ...Array.from({ length: skip }, () => el('i')), ...x.days.map((list, i) => {
+            const t = at(i + 1).getTime(), title = day(t);
+            if (!list.length) return el('span', { class: 'dy-day', text: i + 1 });
+            const pic = picture(list[0].photo || list[0].info?.poster || list[0].poster, list[0].title);
+            return el('button', { class: 'dy-day on', 'aria-label': title + ': ' + list.map(m => m.title).join(', '), onclick: () => list.length === 1 ? openMovie({ id: list[0].id }, pic) : openBehind(title, () => movies.filter(m => views(m).some(v => dated(v) && isoDay(v) === isoDay(t))), m => m.extra?.rating ? stars(m) : '') }, pic, el('b', { text: i + 1 }), list.length > 1 ? el('em', { text: '+' + (list.length - 1) }) : '');
+          })));
+      }), ...(months.length ? [] : [el('p', { class: 'soft', text: 'Movies show up here on the day you watched them. Open a watched movie to add its date.' })]), ...(loose && months.length ? [el('p', { class: 'soft', style: 'font-size:14px', text: plural(loose, 'movie') + ' without a date ' + (loose === 1 ? 'isn’t' : 'aren’t') + ' here. Open one to add its day.' })] : []));
+    };
+    draw();
+    return draw;
+  }, { full: true });
+}
+
+/* ---------- the battle: two movies, one tap, until there is a top 10 ---------- */
+const ROUNDS = 10;
+function openBattle() {
+  tick();
+  openSheet('Movie battle', box => {
+    const all = () => movies.filter(m => m.watchedAt), face = m => picture(m.photo || bigger(m.info?.poster || m.poster), m.title);
+    let round = 0, before = [], busy = false;
+    const save = b => { prefs.battle = b; keep(); drawFun(); };
+    function top() {
+      const list = ranking(all(), prefs.battle || {}).slice(0, 10), [first, ...rest] = list, open = (m, pic) => () => openMovie({ id: m.id }, pic);
+      if (!first) return start();
+      const big = face(first);
+      box.replaceChildren(el('div', { class: 'bt-first' }, el('button', { class: 'tile', 'aria-label': 'Number 1, ' + first.title, onclick: open(first, big) }, big), el('b', {}, icon('crown'), first.title), el('span', { class: 'soft', text: 'Your number 1' })),
+        el('button', { class: 'btn white wide', style: 'margin:0 0 14px', onclick: () => { tick(); start(); } }, icon('swap'), plural(ROUNDS, 'more battle')),
+        ...rest.map((m, i) => { const pic = picture(m.photo || m.info?.poster || m.poster, m.title); return el('div', { class: 'hit', style: 'padding-inline:0' }, el('b', { class: 'bt-n', text: i + 2 }), el('button', { class: 'tile', onclick: open(m, pic) }, pic, el('span', {}, el('b', { text: m.title }), el('span', { class: 'sub', text: m.info?.year || '' })))); }),
+        el('button', { class: 'text-btn', style: 'width:100%;justify-content:center;margin-top:8px', text: 'Start over', onclick: () => { const old = prefs.battle; save(undefined); start(); toast('Your top 10 was cleared', () => { save(old); top(); }); } }));
+      box.scrollTop = 0;
+    }
+    function start() { round = 0; before = []; turn(); }
+    function turn(pair) {
+      const list = all(), two = pair || nextPair(list, prefs.battle || {});
+      if (!two) return box.replaceChildren(el('p', { class: 'soft', text: 'Mark at least two movies as watched to let them battle.' }));
+      busy = false;
+      const choose = won => {
+        if (busy) return;
+        busy = true; tick();
+        before.push({ battle: prefs.battle, two });
+        save(fight(prefs.battle || {}, two[0], two[1], won));
+        round++;
+        cards.forEach((c, i) => { const w = won === .5 ? null : won === 1 ? i === 0 : i === 1; c.classList.toggle('won', w === true); c.classList.toggle('lost', w === false); });
+        setTimeout(() => { if (box.isConnected) round >= ROUNDS ? top() : turn(); }, calm.matches ? 0 : 480);
+      };
+      const cards = two.map((m, i) => el('button', { class: 'bt-card', onclick: () => choose(i ? 0 : 1) }, face(m), el('b', { text: m.title }), el('span', { class: 'soft', text: m.info?.year || '' })));
+      box.replaceChildren(el('div', { class: 'bt-top' }, el('h3', { text: 'Which one is better?' }), bar(round, ROUNDS)), el('div', { class: 'bt-two' }, cards[0], el('i', { 'aria-hidden': 'true', text: 'VS' }), cards[1]),
+        el('button', { class: 'btn wide', text: 'Too close to call', onclick: () => choose(.5) }),
+        el('button', { class: 'text-btn', style: 'width:100%;justify-content:center;margin-top:6px', text: 'Undo the last one', disabled: before.length ? null : '', onclick: () => { const last = before.pop(); if (!last || busy) return; tick(); save(last.battle); round--; turn(last.two); } }));
+      if (!calm.matches) cards.forEach((c, i) => c.animate([{ opacity: 0, transform: `translateX(${i ? 40 : -40}px) rotate(${i ? 5 : -5}deg)` }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.9,.3,1.1)' }));
+    }
+    top();
+  }, { full: true });
+}
+function drawFun() {
+  const seen = movies.filter(m => m.watchedAt), best = ranking(seen, prefs.battle || {})[0];
+  $('seenFun').hidden = !seen.length;
+  $('battleBtn').hidden = seen.length < 3;
+  $('battleBtn').lastElementChild.textContent = best ? 'Number 1: ' + best.title : 'Find your top 10';
+}
+$('diaryBtn').onclick = openDiary;
+$('battleBtn').onclick = openBattle;
+
 /* ---------- your year in movies: a picture to share ---------- */
 function drawCard(y, s) {
   const c = el('canvas', { width: '1080', height: '1920' }), x = c.getContext('2d'), sans = '-apple-system, system-ui, "Segoe UI", sans-serif';
@@ -1636,6 +1715,9 @@ function shareCard(y, s) {
 }
 
 /* ---------- the year as a story: full pages that turn by themselves, or with a tap ---------- */
+// Switched off until Habiba says yes: it only opens with ?review in the address. Until then the button shows the picture to share, as before.
+const REVIEW = new URLSearchParams(location.search).has('review');
+const openYear = y => REVIEW ? openStory(y) : openSheet(y ? 'My ' + y + ' in movies' : 'My life in movies', box => box.append(...shareCard(y, stats(movies, y))));
 const PAGE_TIME = 6500;
 function openStory(y) {
   // All pages tell the same numbers, also when a movie's details arrive meanwhile.
@@ -1740,8 +1822,9 @@ function restore(done) {
   file.onchange = async () => {
     const f = file.files[0]; file.value = '';
     if (!f) return;
-    let list, goal, series;
-    try { const t = await f.text(); list = readBackup(t); series = readShows(t); goal = JSON.parse(t).goal; } catch { return toast('That file isn’t a Popcorn backup.'); }
+    let list, goal, battle, series;
+    try { const t = await f.text(); list = readBackup(t); series = readShows(t); ({ goal, battle } = JSON.parse(t)); } catch { return toast('That file isn’t a Popcorn backup.'); }
+    if (!prefs.battle && readBattle(battle)) { prefs.battle = readBattle(battle); keep(); }
     if (!prefs.goal && Number.isInteger(goal) && goal > 0 && goal < 1000) { prefs.goal = goal; keep(); }
     const have = new Set(movies.flatMap(m => [m.id, norm(m.title)])), add = list.filter(m => !have.has(m.id) && !have.has(norm(m.title))), newShows = series.filter(x => !byShow(x.id));
     if (await guard(async () => { if (newShows.length) { await showStore('readwrite', s => { let q; for (const x of newShows) q = s.put({ ...x, at: 0 }); return q; }); await readAllShows(); } if (add.length) await store('readwrite', s => { let q; for (const m of add) q = s.put({ ...m, dirty: crypto.randomUUID() }); return q; }); await saved(); })) { done?.(); toast(add.length || newShows.length ? [add.length && plural(add.length, 'movie'), newShows.length && newShows.length + ' series'].filter(Boolean).join(' and ') + ' brought back' : 'Everything in that backup is already here.'); fill(); }
@@ -1750,7 +1833,7 @@ function restore(done) {
 }
 async function backup() {
   const name = 'popcorn-' + isoDay(Date.now()) + '.json';
-  const f = new File([JSON.stringify({ app: 'my-movies', made: Date.now(), goal: prefs.goal || undefined, series: shows.map(({ id, title, added, poster, done }) => ({ id, title, added, poster, done })), movies: movies.map(({ id, title, watchedAt, photo, added, extra }) => ({ id, title, watchedAt, photo, added, extra })) })], name, { type: 'application/json' });
+  const f = new File([JSON.stringify({ app: 'my-movies', made: Date.now(), goal: prefs.goal || undefined, battle: prefs.battle, series: shows.map(({ id, title, added, poster, done }) => ({ id, title, added, poster, done })), movies: movies.map(({ id, title, watchedAt, photo, added, extra }) => ({ id, title, watchedAt, photo, added, extra })) })], name, { type: 'application/json' });
   try {
     if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer:coarse)').matches) return await navigator.share({ files: [f] });
     const url = URL.createObjectURL(f);

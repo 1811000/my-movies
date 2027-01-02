@@ -227,3 +227,40 @@ export function storyPages(movies, year) {
 }
 // The year to look back on: this one in December, the last one in January. Otherwise none.
 export const lookBack = (now = new Date()) => now.getMonth() === 11 ? now.getFullYear() : now.getMonth() === 0 ? now.getFullYear() - 1 : 0;
+
+/* The diary: months with movies in them, the latest first. `days` holds the movies of each day, an array for day 1, 2, 3… */
+export function diary(movies) {
+  const all = new Map();
+  for (const m of movies) for (const t of new Set(views(m).filter(dated))) {
+    const d = new Date(t), k = d.getFullYear() * 12 + d.getMonth();
+    if (!all.has(k)) all.set(k, { year: d.getFullYear(), month: d.getMonth(), days: Array.from({ length: new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() }, () => []), total: 0, mins: 0 });
+    const x = all.get(k), day = x.days[d.getDate() - 1];
+    x.total++; x.mins += m.info?.mins || 0;
+    if (!day.includes(m)) day.push(m);
+  }
+  return [...all].sort((a, b) => b[0] - a[0]).map(x => x[1]);
+}
+
+/* The battle. `b.score` maps a movie's key to [points, fights]; `b.met` lists the latest pairs. Points start from the stars it has. */
+export const fighter = m => m.extra?.imdb || m.id;
+const points = (m, b) => b.score?.[fighter(m)]?.[0] ?? 1000 + ((m.extra?.rating || 3) - 3) * 80, fights = (m, b) => b.score?.[fighter(m)]?.[1] || 0;
+const pairKey = (x, y) => [fighter(x), fighter(y)].sort().join('|');
+// The movie that fought least, against one about as good that it hasn't met lately.
+export function nextPair(movies, b, rand = Math.random) {
+  if (movies.length < 2) return null;
+  const order = list => list.map(([n, m]) => [n + rand() * 30, m]).sort((x, y) => x[0] - y[0])[0][1];
+  const one = order(movies.map(m => [fights(m, b) * 200 - points(m, b) / 4, m]));
+  const two = order(movies.filter(m => m !== one).map(m => [Math.abs(points(m, b) - points(one, b)) + fights(m, b) * 25 + (b.met?.includes(pairKey(one, m)) ? 5000 : 0), m]));
+  return rand() < .5 ? [one, two] : [two, one];
+}
+// `won` is 1 when the first movie is better, 0 when the second is, .5 when it's too close to call.
+export function fight(b, x, y, won) {
+  const px = points(x, b), py = points(y, b), step = 64 * (won - 1 / (1 + 10 ** ((py - px) / 400))), key = pairKey(x, y);
+  return { score: { ...b.score, [fighter(x)]: [Math.round(px + step), fights(x, b) + 1], [fighter(y)]: [Math.round(py - step), fights(y, b) + 1] }, met: [...(b.met || []).filter(k => k !== key), key].slice(-200) };
+}
+export const ranking = (movies, b) => movies.filter(m => fights(m, b)).sort((x, y) => points(y, b) - points(x, b) || fights(y, b) - fights(x, b));
+export function readBattle(b) {
+  if (!b || typeof b.score !== 'object' || !b.score) return null;
+  const score = Object.fromEntries(Object.entries(b.score).filter(([k, v]) => /^[\w-]{1,64}$/.test(k) && Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && v[1] > 0).slice(0, 5000));
+  return Object.keys(score).length ? { score, met: Array.isArray(b.met) ? b.met.filter(k => typeof k === 'string').slice(-200) : [] } : null;
+}
