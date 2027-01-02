@@ -33,6 +33,11 @@ const move = (n, frames, ms = 420, easing = SPRING) => n.animate(frames, { durat
 // Work that can wait does: until a page or window has stopped moving, or for the next free frame.
 const pause = ms => new Promise(ok => setTimeout(ok, calm.matches ? 0 : ms));
 const nextFrame = () => new Promise(ok => { const t = setTimeout(ok, 120); requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); ok(); })); });
+// Adds a list to the page a few at a time, one lot a frame, for as long as the page is still wanted.
+async function drip(list, add, n, wanted) {
+  if (calm.matches && list.length) return add(list.splice(0));
+  while (list.length) { await nextFrame(); if (!wanted()) return; add(list.splice(0, n)); }
+}
 // A light tap under the finger where the iPhone allows it: flipping a hidden system switch.
 const tick = (() => {
   const label = el('label', { style: 'position:fixed;left:-99px;top:0;opacity:0', 'aria-hidden': 'true' }, el('input', { type: 'checkbox', switch: true, tabindex: '-1' }));
@@ -696,7 +701,7 @@ function openPerson(name, filmId) {
       box.replaceChildren(el('div', { class: 'who' }, face, el('span', {}, el('b', { text: 'You watched ' + seen.length + ' of ' + out.length }), bar(seen.length, out.length))),
         ...[addButton(out)].filter(Boolean), ...grid('Watched', seen), ...grid('Not watched yet', left), ...grid('Not out yet', later, true));
       whole = true;
-      if (waiting.length) (async () => { await pause(450); while (waiting.length && shape === now && box.isConnected) { waiting.splice(0, 6).forEach(add => add()); await nextFrame(); } })();
+      if (waiting.length) pause(450).then(() => drip(waiting, some => some.forEach(add => add()), 6, () => shape === now && box.isConnected));
     };
     load();
     return draw;
@@ -779,7 +784,7 @@ function library({ at, genres, more, list, has, own, card, wide, names, kind }) 
     const now = [isoDay(Date.now()), ...[top, recent, best, liked].map(l => l.map(f => f.id).join())].join('|');
     if (now === shown && rows.querySelector('.coming')) return;
     shown = now;
-    await pause(320);
+    if (!pages[tab].contains(rows)) await quiet(); else await pause(320);
     const soon = el('div', { class: 'coming' });
     coming(kind, all => {
       const at = soon.querySelector('.reel')?.scrollLeft || 0;
@@ -807,7 +812,14 @@ function library({ at, genres, more, list, has, own, card, wide, names, kind }) 
     for (const make of parts) { all.push(make()); if (!calm.matches) await nextFrame(); }
     if (shown !== now) return;
     rows.replaceChildren(all[0]);
-    for (const row of all.slice(1)) { if (!calm.matches) await nextFrame(); if (shown !== now) return; rows.append(row); }
+    for (const row of all.slice(1)) {
+      if (!calm.matches) await nextFrame();
+      if (shown !== now) return;
+      const reel = row.querySelector('.reel'), rest = reel && !calm.matches ? [...reel.children].slice(4) : [];
+      for (const n of rest) n.remove();
+      rows.append(row);
+      await drip(rest, some => reel.append(...some), 6, () => shown === now);
+    }
   }
   async function browse(genre) {
     tick();
@@ -1026,21 +1038,32 @@ const layers = [];
 function pushLayer(node, layer) {
   const before = document.activeElement;
   const l = { node, before, ...layer };
-  (layers.at(-1)?.node || $('app')).inert = true;
+  (layers.at(-1)?.node || $('app')).setAttribute('aria-hidden', 'true');
   layers.push(l);
   $('layers').append(node);
   return l;
 }
+// Once a layer covers the whole screen, what is under it isn't drawn: less work for the phone, and nothing can show through.
+function cover(l, on = true) {
+  const i = layers.indexOf(l);
+  if (i < 0 || (on && l.node.lastElementChild.offsetWidth < innerWidth)) return;
+  (layers[i - 1]?.node || $('app')).style.opacity = on ? 0 : '';
+}
 function dropLayer(l) {
   const i = layers.indexOf(l);
   if (i < 0) return;
+  cover(l, false);
   layers.splice(i, 1);
-  l.node.inert = true;
-  (layers.at(-1)?.node || $('app')).inert = false;
+  if (l.node.firstChild.className === 'scrim') l.node.firstChild.style.pointerEvents = 'none';
+  (layers.at(-1)?.node || $('app')).removeAttribute('aria-hidden');
   layers.at(-1)?.again?.();
   if (l.before?.isConnected && l.before !== document.body) l.before.focus({ preventScroll: true });
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') layers.at(-1)?.close(); });
+// What is under the top layer can't be tapped or reached with the keyboard. (`inert` does the same, but restyles the whole page at the very moment a window starts to move.)
+const under = n => { const top = layers.at(-1)?.node; return top ? !top.contains(n) && ($('app').contains(n) || $('layers').contains(n)) : $('layers').contains(n); };
+for (const n of ['click', 'touchstart', 'pointerdown', 'contextmenu']) document.addEventListener(n, e => { if (under(e.target)) { e.stopPropagation(); if (n === 'click') e.preventDefault(); } }, { capture: true, passive: n === 'touchstart' });
+document.addEventListener('focusin', e => { if (layers.length && under(e.target)) layers.at(-1).node.querySelector('[tabindex="-1"],button,input')?.focus({ preventScroll: true }); });
 
 /* Follows a finger that pulls a layer away: down from the top of its content, or in from the left edge. */
 function pull(node, { scroller, side, onMove, onEnd }) {
@@ -1196,7 +1219,7 @@ function openMovie(x, source) {
   poster.append(pic);
   scroll.append(poster, info);
   const l = pushLayer(node, { close, update: draw });
-  let details = first.f, gone = false, shape = '', shelfDone = false, still = null;
+  let details = first.f, gone = false, shape = '', shelfDone = false, still = null, wordsTurn = 0;
 
   // Parts are only rebuilt when something in them changed, so typing a note or sliding stars is never interrupted.
   const head = el('div'), acts = el('div'), count = el('div'), mine = el('div'), text = el('div'), story = el('div'), like = el('div');
@@ -1219,35 +1242,41 @@ function openMovie(x, source) {
     }
     if (src && !scroll.querySelector('.amb')) { const a = el('img', { class: 'amb', alt: '' }); a.onerror = () => a.remove(); a.src = src; poster.after(a); }
 
-    const name = el('h2', { class: 'name', text: v.title });
-    const bits = [f?.year, length(f?.mins), f?.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · ');
-    const meta = el('p', { class: 'meta' }, f?.rating ? el('span', { class: 'gold', text: '★ ' + f.rating.toFixed(1) + (bits ? ' · ' : '') }) : null, bits);
-    head.replaceChildren(name, meta);
-    if (f?.logo && themeNow() !== 'daylight' && norm(f.name) === norm(v.title)) {
-      // Film logos are mostly white, so the light theme keeps the written title.
-      const logo = el('img', { class: 'logo', alt: v.title });
-      logo.onload = () => name.replaceWith(logo);
-      logo.src = f.logo;
-    }
+    // The first time, the poster starts to move at once and the words below it follow in the next two frames, before they fade in.
+    const top = () => {
+      const name = el('h2', { class: 'name', text: v.title });
+      const bits = [f?.year, length(f?.mins), f?.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · ');
+      const meta = el('p', { class: 'meta' }, f?.rating ? el('span', { class: 'gold', text: '★ ' + f.rating.toFixed(1) + (bits ? ' · ' : '') }) : null, bits);
+      head.replaceChildren(name, meta);
+      if (f?.logo && themeNow() !== 'daylight' && norm(f.name) === norm(v.title)) {
+        // Film logos are mostly white, so the light theme keeps the written title.
+        const logo = el('img', { class: 'logo', alt: v.title });
+        logo.onload = () => name.replaceWith(logo);
+        logo.src = f.logo;
+      }
 
-    count.replaceChildren(...(wait(f) ? [el('div', { class: 'box mine' }, el('h3', { text: 'Coming soon' }), el('b', { class: 'days', text: until(f) }), f.out ? el('p', { class: 'soft', text: dayOf(f.out) + '. Cinemas in Egypt can have another day.' }) : el('p', { class: 'soft', text: 'The day isn’t known yet.' }))] : []));
+      count.replaceChildren(...(wait(f) ? [el('div', { class: 'box mine' }, el('h3', { text: 'Coming soon' }), el('b', { class: 'days', text: until(f) }), f.out ? el('p', { class: 'soft', text: dayOf(f.out) + '. Cinemas in Egypt can have another day.' }) : el('p', { class: 'soft', text: 'The day isn’t known yet.' }))] : []));
 
-    const big = (cls, ic, label, run) => el('button', { class: 'btn ' + cls, onclick: run }, icon(ic), label);
-    const main = !v.m ? [big('white', 'plus', 'My List', () => addFilm(now().f)), big('glass', 'check', 'Watched', () => askAdd(now().f))]
-      : v.watchedAt ? [big('white', 'again', 'Watched again', () => askAgain(v.id)), big('glass', 'back', 'Watch later', () => watchLater(v.id))]
-      : [big(wait(f) ? 'glass' : 'white', 'check', 'Mark watched', () => askWatched(v.id))];
-    const circle = (ic, label, run, on) => el('button', { onclick: run, class: on ? 'on' : null }, el('i', {}, icon(ic)), label);
-    const nextUp = upNext?.id === v.id;
-    acts.replaceChildren(el('div', { class: 'acts' }, ...main), el('div', { class: 'circ' },
-      f?.trailer && circle('play', 'Trailer', () => openTrailer(v.title, f.trailer)),
-      v.m && !v.watchedAt && !wait(f) && circle('pin', nextUp ? 'Up next' : 'Watch next', () => nextUp ? tick() : pin(v.id), nextUp),
-      whereLink(v.title),
-      circle('share', 'Share', () => share(now()))));
-
-    drawMine(v);
-    const people = all => all?.length ? all.map(n => el('button', { class: 'name-link', text: n, onclick: () => openPerson(n, f.id) })) : null;
-    const facts = [['Director', people(f?.director)], ['Cast', people(f?.cast.slice(0, 8))], ['Genres', f?.genres.join(', ')], ['Awards', f?.awards]].filter(r => r[1]);
-    text.replaceChildren(...[f?.about && el('p', { class: 'about', text: f.about }), facts.length && el('dl', { class: 'facts' }, ...facts.map(([a, b]) => el('div', {}, el('dt', { text: a }), Array.isArray(b) ? el('dd', { class: 'people' }, ...b) : el('dd', { text: b }))))].filter(Boolean));
+      const big = (cls, ic, label, run) => el('button', { class: 'btn ' + cls, onclick: run }, icon(ic), label);
+      const main = !v.m ? [big('white', 'plus', 'My List', () => addFilm(now().f)), big('glass', 'check', 'Watched', () => askAdd(now().f))]
+        : v.watchedAt ? [big('white', 'again', 'Watched again', () => askAgain(v.id)), big('glass', 'back', 'Watch later', () => watchLater(v.id))]
+        : [big(wait(f) ? 'glass' : 'white', 'check', 'Mark watched', () => askWatched(v.id))];
+      const circle = (ic, label, run, on) => el('button', { onclick: run, class: on ? 'on' : null }, el('i', {}, icon(ic)), label);
+      const nextUp = upNext?.id === v.id;
+      acts.replaceChildren(el('div', { class: 'acts' }, ...main), el('div', { class: 'circ' },
+        f?.trailer && circle('play', 'Trailer', () => openTrailer(v.title, f.trailer)),
+        v.m && !v.watchedAt && !wait(f) && circle('pin', nextUp ? 'Up next' : 'Watch next', () => nextUp ? tick() : pin(v.id), nextUp),
+        whereLink(v.title),
+        circle('share', 'Share', () => share(now()))));
+    };
+    const below = () => {
+      drawMine(v);
+      const people = all => all?.length ? all.map(n => el('button', { class: 'name-link', text: n, onclick: () => openPerson(n, f.id) })) : null;
+      const facts = [['Director', people(f?.director)], ['Cast', people(f?.cast.slice(0, 8))], ['Genres', f?.genres.join(', ')], ['Awards', f?.awards]].filter(r => r[1]);
+      text.replaceChildren(...[f?.about && el('p', { class: 'about', text: f.about }), facts.length && el('dl', { class: 'facts' }, ...facts.map(([a, b]) => el('div', {}, el('dt', { text: a }), Array.isArray(b) ? el('dd', { class: 'people' }, ...b) : el('dd', { text: b }))))].filter(Boolean));
+    };
+    const turn = ++wordsTurn, mineNow = () => turn === wordsTurn;
+    if (turn > 1 || calm.matches) { top(); below(); } else nextFrame().then(() => { if (mineNow()) top(); return nextFrame(); }).then(() => { if (mineNow()) below(); });
   }
   function drawMine(v) {
     const kind = v.m ? v.id + !!v.watchedAt : '';
@@ -1301,7 +1330,9 @@ function openMovie(x, source) {
       const show = () => {
         const rest = alike.filter(p => !parts.some(f => f.id === p.id));
         if (gone || parts.length + rest.length < (parts.length ? 1 : 3)) return;
-        like.replaceChildren(shelf('More like this', [...parts.map(f => { const c = filmCard(f), after = planned(f) || (f.out || f.year) > (film.out || film.year); if (f === parts[0] && after) c.querySelector('.sub').textContent = ['Next part', planned(f) ? 'Not out yet' : f.year].filter(Boolean).join(' · '); else if (planned(f)) c.querySelector('.sub').textContent = 'Not out yet'; return c; }), ...rest.map(p => filmCard(p))]));
+        const cards = [...parts.map(f => () => { const c = filmCard(f), after = planned(f) || (f.out || f.year) > (film.out || film.year); if (f === parts[0] && after) c.querySelector('.sub').textContent = ['Next part', planned(f) ? 'Not out yet' : f.year].filter(Boolean).join(' · '); else if (planned(f)) c.querySelector('.sub').textContent = 'Not out yet'; return c; }), ...rest.map(p => () => filmCard(p))], row = shelf('More like this', cards.splice(0, 4).map(f => f())), reel = row.querySelector('.reel');
+        like.replaceChildren(row);
+        drip(cards, some => reel.append(...some.map(f => f())), 3, () => like.contains(row));
       };
       const more = async () => {
         const pool = (await Promise.all(g.slice(0, 2).map(n => catalog('top', 'genre=' + n)))).flat(), seen = new Set([film.id]);
@@ -1345,6 +1376,7 @@ function openMovie(x, source) {
   pull(panel, {
     scroller: () => scroll, side: true,
     onMove: (d, dx, dy) => {
+      if (!drag) cover(l, false);
       const k = Math.min(1, d / 420), s = 1 - k * .22, w = panel.offsetWidth, h = panel.offsetHeight;
       drag = { transform: `translate(${dx * .55 + w * (1 - s) / 2}px,${Math.max(0, dy) * .55 + h * (1 - s) / 3}px) scale(${s})`, clipPath: `inset(0 0 0px 0 round ${14 + k * 34}px)` };
       Object.assign(panel.style, drag);
@@ -1354,7 +1386,7 @@ function openMovie(x, source) {
       if (go) { tick(); return close(); }
       const from = drag;
       drag = null; scrim.style.opacity = ''; panel.style.transform = panel.style.clipPath = '';
-      move(panel, [from, FULL], 360).onfinish = e => e.target.cancel();
+      move(panel, [from, FULL], 360).onfinish = e => { e.target.cancel(); if (!drag) cover(l); };
     }
   });
   draw();
@@ -1363,8 +1395,8 @@ function openMovie(x, source) {
   if (s) {
     source.style.visibility = 'hidden';
     for (const n of [info, back, more]) move(n, [{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], 480, 'ease').onfinish = e => e.target.cancel();
-    move(panel, [small(s), FULL], 480).onfinish = e => { e.target.cancel(); source.style.visibility = ''; };
-  } else move(panel, [{ transform: `translateY(${innerHeight * .3}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 360).onfinish = e => e.target.cancel();
+    move(panel, [small(s), FULL], 480).onfinish = e => { e.target.cancel(); source.style.visibility = ''; if (!drag) cover(l); };
+  } else move(panel, [{ transform: `translateY(${innerHeight * .3}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 360).onfinish = e => { e.target.cancel(); if (!drag) cover(l); };
   panel.focus({ preventScroll: true });
   still = pause(500);
   load();
@@ -1426,7 +1458,9 @@ function openSearch() {
     try {
       const found = await searchFilms(q);
       if (mine !== turn) return;
-      body.replaceChildren(...own.map(ownRow), ...found.slice(0, 25).map(hit), byHand(q));
+      const rest = found.slice(7, 25), last = byHand(q);
+      body.replaceChildren(...own.map(ownRow), ...found.slice(0, 7).map(hit), last);
+      drip(rest, some => last.before(...some.map(hit)), 4, () => mine === turn && body.contains(last));
     } catch {
       if (mine === turn) body.replaceChildren(...own.map(ownRow), byHand(q), offline(run));
     }
@@ -1437,7 +1471,7 @@ function openSearch() {
   body.addEventListener('touchmove', () => { if (document.activeElement === input) input.blur(); }, { passive: true });
   cancel.onclick = close;
   // Only fades, never slides: a box focused while it moves can leave the iPhone's bottom bar stuck.
-  move(node, [{ opacity: 0 }, { opacity: 1 }], 200, 'ease').onfinish = e => e.target.cancel();
+  move(node, [{ opacity: 0 }, { opacity: 1 }], 200, 'ease').onfinish = e => { e.target.cancel(); cover(l); };
   input.focus({ preventScroll: true });
   run();
 }
@@ -1511,9 +1545,11 @@ function openPick() {
       const order = Array.from({ length: 16 }, () => pool[Math.floor(Math.random() * pool.length)]);
       order[13] = pick;
       if (pool.length > 1) for (const i of [12, 14]) if (order[i] === pick) order[i] = pool.find(m => m !== pick);
-      const pics = order.map(m => picture(m.photo || m.info?.poster || m.poster, m.title)), row = el('div', { class: 'spin-row' }, ...pics);
+      const pics = order.map(m => picture(m.photo || m.info?.poster || m.poster, m.title)), row = el('div', { class: 'spin-row' }, ...pics.slice(0, 5));
       stage.replaceChildren(row);
       won.replaceChildren();
+      await drip(pics.slice(5), some => row.append(...some), 4, () => mine === run && row.isConnected);
+      if (mine !== run || !row.isConnected) return;
       // The posters are loaded before they roll by, but a slow connection doesn't hold the spin for long.
       const imgs = pics.flatMap(p => [...p.querySelectorAll('img')]);
       for (const i of imgs) i.loading = 'eager';
@@ -1642,21 +1678,26 @@ function openDiary() {
       if (now === shape) return;
       shape = now;
       const names = Array.from({ length: 7 }, (_, i) => format(new Date(2023, 0, 1 + (WEEK + i) % 7), { weekday: 'narrow' })), loose = movies.filter(m => m.watchedAt && !views(m).some(dated)).length;
-      const month = x => {
+      const weeks = all => Array.from({ length: Math.ceil(all.length / 7) }, (_, i) => () => el('div', { class: 'dy-days' }, ...all.slice(i * 7, i * 7 + 7).map(f => f())));
+      const waiting = [];
+      const month = (x, now) => {
         const at = d => new Date(x.year, x.month, d, 12), skip = (new Date(x.year, x.month, 1).getDay() - WEEK + 7) % 7;
-        return el('section', { class: 'dy' }, el('div', { class: 'dy-head' }, el('h3', { text: format(at(1), { month: 'long', year: 'numeric' }) }), el('span', { class: 'soft', text: plural(x.total, 'movie') + (x.mins ? ', ' + length(x.mins) : '') })),
-          el('div', { class: 'dy-week', 'aria-hidden': 'true' }, ...names.map(n => el('span', { text: n }))),
-          el('div', { class: 'dy-days' }, ...Array.from({ length: skip }, () => el('i')), ...x.days.map((list, i) => {
+        const head = el('section', { class: 'dy' }, el('div', { class: 'dy-head' }, el('h3', { text: format(at(1), { month: 'long', year: 'numeric' }) }), el('span', { class: 'soft', text: plural(x.total, 'movie') + (x.mins ? ', ' + length(x.mins) : '') })),
+          el('div', { class: 'dy-week', 'aria-hidden': 'true' }, ...names.map(n => el('span', { text: n }))));
+        const rows = weeks([...Array.from({ length: skip }, () => () => el('i')), ...x.days.map((list, i) => () => {
             const t = at(i + 1).getTime(), title = day(t);
             if (!list.length) return el('span', { class: 'dy-day', text: i + 1 });
             const pic = picture(list[0].photo || list[0].info?.poster || list[0].poster, list[0].title);
             return el('button', { class: 'dy-day on', 'aria-label': title + ': ' + list.map(m => m.title).join(', '), onclick: () => list.length === 1 ? openMovie({ id: list[0].id }, pic) : openBehind(title, () => movies.filter(m => views(m).some(v => dated(v) && isoDay(v) === isoDay(t))), m => m.extra?.rating ? stars(m) : '') }, pic, el('b', { text: i + 1 }), list.length > 1 ? el('em', { text: '+' + (list.length - 1) }) : '');
-          })));
+          })]);
+        for (const row of rows) if (now) head.append(row()); else waiting.push([head, row]);
+        return head;
       };
-      // The latest months come in with the window; the older ones once it has stopped moving.
-      const end = el('div'), mine = now, rest = months.slice(3), more = () => { if (shape !== mine || !box.isConnected || !rest.length) return; end.before(...rest.splice(0, 2).map(month)); setTimeout(more, 30); };
-      box.replaceChildren(...months.slice(0, 3).map(month), end, ...(months.length ? [] : [el('p', { class: 'soft', text: 'Movies show up here on the day you watched them. Open a watched movie to add its date.' })]), ...(loose && months.length ? [el('p', { class: 'soft', style: 'font-size:14px', text: plural(loose, 'movie') + ' without a date ' + (loose === 1 ? 'isn’t' : 'aren’t') + ' here. Open one to add its day.' })] : []));
-      setTimeout(more, 550);
+      // The latest month comes in with the window; the others once it has stopped moving, a week at a time.
+      const mine = now, first = !calm.matches && !box.firstChild, end = el('div'), older = first ? months.slice(2) : [];
+      box.replaceChildren(...(first ? months.slice(0, 2) : months).map(x => month(x, !first)), end, ...(months.length ? [] : [el('p', { class: 'soft', text: 'Movies show up here on the day you watched them. Open a watched movie to add its date.' })]), ...(loose && months.length ? [el('p', { class: 'soft', style: 'font-size:14px', text: plural(loose, 'movie') + ' without a date ' + (loose === 1 ? 'isn’t' : 'aren’t') + ' here. Open one to add its day.' })] : []));
+      if (first) drip(waiting, some => some.forEach(([head, row]) => head.append(row())), 2, () => shape === mine && box.isConnected)
+        .then(() => pause(200)).then(() => drip(older, ([x]) => { const m = month(x, true); end.before(m); m.lastChild.getBoundingClientRect(); }, 1, () => shape === mine && box.isConnected));
     };
     draw();
     return draw;
@@ -1847,7 +1888,9 @@ function openSettings() {
   openSheet('Settings', (box, close) => {
     const row = (ic, label, run, side) => el('button', { class: 'line', onclick: run }, icon(ic), el('span', { text: label }), side || icon('next'));
     const version = el('p', { class: 'soft', style: 'font-size:13px;margin-top:10px' });
-    globalThis.caches?.keys().then(k => { const v = k.map(x => x.match(/^my-movies-v(\d+)$/)?.[1]).filter(Boolean).sort((a, b) => b - a)[0]; if (v) version.textContent = 'Version ' + v + '. Popcorn updates itself.'; }).catch(() => {});
+    globalThis.caches?.keys().then(k => { const v = k.map(x => x.match(/^my-movies-v(\d+)$/)?.[1]).filter(Boolean).sort((a, b) => b - a)[0]; if (v) version.textContent = 'Version ' + v + '. Popcorn also updates itself.'; }).catch(() => {});
+    const fresh = el('span', { class: 'soft', role: 'status', text: '' });
+    const look = () => checkUpdate(text => { fresh.textContent = text; }, close);
     const themeSide = el('span', { class: 'soft', text: THEMES[themeNow()] });
     const syncSide = el('span', { class: 'soft', text: '' });
     get(SYNC).then(me => { syncSide.textContent = me ? 'On' : 'Off'; });
@@ -1855,8 +1898,34 @@ function openSettings() {
     box.append(el('div', { class: 'group' }, row('theme', 'Theme', openThemes, themeSide)),
       el('div', { class: 'group' }, row('sync', 'Sync your devices', openSync, syncSide)),
       el('div', { class: 'group' }, row('share', 'Save a backup', backup), row('back', 'Bring back a backup', () => restore(close))),
+      el('div', { class: 'group' }, row('again', 'Check for updates', look, fresh)),
       el('p', { class: 'soft', style: 'font-size:13px;line-height:1.45', text: 'Your movies and series are stored on this device. Syncing covers movies only; a backup has both. Posters, ratings and details come from Cinemeta, using IMDb ratings. Only the title you search for is sent.' }), version);
   });
+}
+// Asks the website for a newer version now. Anything new is fetched whole, then opened as soon as Settings is closed.
+let checking = false;
+async function checkUpdate(say, close) {
+  if (checking) return;
+  checking = true;
+  tick();
+  say('Checking…');
+  try {
+    if (!navigator.onLine) throw Error('offline');
+    const r = reg || await navigator.serviceWorker?.getRegistration();
+    if (!r) throw Error('no service worker');
+    await Promise.all([r.update(), pause(500)]);
+    const next = r.installing || r.waiting;
+    if (next) {
+      say('Updating…');
+      await new Promise((ok, no) => { const at = () => next.state === 'activated' ? ok() : next.state === 'redundant' && no(Error('update failed')); next.addEventListener('statechange', at); at(); setTimeout(() => no(Error('too slow')), 60000); });
+      newVersion ||= setInterval(renew, 500);
+    }
+    if (newVersion) { lastTouch = 0; say('Updating…'); return close(); }
+    say('Up to date');
+  } catch (e) {
+    console.error(e);
+    say(navigator.onLine ? 'Try again' : 'No internet');
+  } finally { checking = false; }
 }
 function restore(done) {
   const file = $('restore');
@@ -1964,6 +2033,20 @@ if (vv && /iPhone/.test(navigator.userAgent) && root.classList.contains('install
 for (const n of ['gesturestart', 'contextmenu']) document.addEventListener(n, e => { if (!/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) e.preventDefault(); });
 
 /* ---------- start, keep fresh, and update by itself ---------- */
+// While nobody is touching the app, the other tabs get ready, so the first visit to each is as quick as the next ones.
+const quiet = async () => { do await pause(250); while (Date.now() - lastTouch < 700 || layers.length || document.hidden); };
+async function warm() {
+  if (calm.matches || !CSS.supports('content-visibility', 'hidden')) return;
+  await pause(900);
+  await quiet();
+  for (const [p, fill] of [[pages.seen], [pages.discover, navigator.onLine && discover]]) {
+    // Laid out for a moment, unseen, and then kept that way by `content-visibility`.
+    p.classList.add('warm');
+    if (fill) await fill();
+    await pause(200);
+    p.classList.remove('warm');
+  }
+}
 let reg = null, newVersion = 0, lastTouch = 0;
 const wake = () => { if (document.hidden) return renew(); formats.clear(); refresh().then(fill).then(tellReleased).catch(console.error); sync(); reg?.update().catch(() => {}); };
 document.addEventListener('visibilitychange', wake);
@@ -2006,4 +2089,5 @@ readAllShows().catch(console.error).then(refresh).then(() => {
   } catch { /* stay on My List */ }
   sync();
   fill().then(tellReleased);
+  warm().catch(console.error);
 }).catch(e => { console.error(e); ready = true; render(); $('emptyHead').textContent = 'This browser can’t save movies'; $('emptyText').textContent = 'Private browsing may be on.'; });
