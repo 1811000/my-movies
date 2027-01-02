@@ -164,8 +164,15 @@ export function ownSeries(rows, id) {
   const own = [...all.values()].filter(x => x.has(id) && x.size > 1 && x.size <= 12).sort((a, b) => a.size - b.size)[0];
   return own ? [...own].filter(x => x !== id) : [];
 }
-// What comes after this film first, in order, then what came before it. `next` is the one known to follow.
+// The name a whole series shares: "avatar" for "Avatar: The Way of Water", "shrek" for "Shrek 2".
+export const stem = name => part(name.split(/:| [-–—] /)[0]).base;
+export const planned = f => !f.out && !f.rating;
+// The next part first (`next` is the one known to follow), then the earlier ones from part 1 on, then the later ones.
 export function inOrder(film, parts, next) {
-  const at = f => f.out || (f.year ? f.year + '-99' : '9999'), mine = at(film), by = (a, b) => at(a).localeCompare(at(b)), later = parts.filter(f => at(f) > mine || f.id === next).sort(by);
-  return [...later.filter(f => f.id === next), ...later.filter(f => f.id !== next), ...parts.filter(f => !later.includes(f)).sort(by)];
+  // No day and no rating means it isn't made yet, whatever its year says: last.
+  const at = f => f.out || (planned(f) ? '9998-' : '') + (f.year || '9999') + '-99', mine = at(film), num = f => f.name ? part(f.name).n : 1;
+  // Two numbered parts go by their number, the rest by day.
+  const by = (a, b) => (num(a) > 1 && num(b) > 1 && stem(a.name) === stem(b.name) && num(a) - num(b)) || at(a).localeCompare(at(b)), later = parts.filter(f => at(f) > mine || f.id === next).sort(by);
+  const first = later.find(f => f.id === next) || later[0];
+  return [...first ? [first] : [], ...parts.filter(f => !later.includes(f)).sort(by), ...later.filter(f => f !== first)];
 }

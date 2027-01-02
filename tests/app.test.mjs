@@ -30,7 +30,7 @@ const OTHER = { id: 'tt3000002', name: 'Sherlock', releaseInfo: '2010', genres: 
 const SEED = { movie: [{ id: 'tt2000001', name: 'Shrek 5', year: '2099', out: '', poster: SOON.poster }, { id: 'tt2000009', name: 'Long out', year: '2020', out: '2020-01-01', poster: SOON.poster }], series: [] };
 const NEXT = { id: 'tt3000003', name: 'The Pitt', releaseInfo: '2025–', status: 'Continuing', genres: ['Drama'], poster: 'https://images.metahub.space/poster/small/tt3000003/img', videos: [ep(1, 1, '2025-01-09', 'One'), ep(2, 1, '2099-03-08T23:00:00.000Z', 'Back'), ep(2, 2, '2099-03-15', 'More')] };
 const COMET = { ...SOON, id: 'tt2000002', name: 'Comet', released: '2099-01-02T00:00:00.000Z' };
-const DUNE2 = { ...LIB[3], id: 'tt2000004', name: 'Dune: Part Two', releaseInfo: '2024', genres: ['Drama'] }, HEAT2 = { ...LIB[0], id: 'tt2000005', name: 'Heat 2', releaseInfo: '2025' }, STRANGER = { ...LIB[0], id: 'tt2000006', name: 'Heat 3', releaseInfo: '2012', cast: ['Nobody'], director: ['No one'] };
+const DUNE2 = { ...LIB[3], id: 'tt2000004', name: 'Dune: Part Two', releaseInfo: '2024', genres: ['Drama'] }, HEAT2 = { ...LIB[0], id: 'tt2000005', name: 'Heat: The Return', releaseInfo: '2025' }, STRANGER = { ...LIB[0], id: 'tt2000006', name: 'Heat 3', releaseInfo: '2012', cast: ['Nobody'], director: ['No one'] };
 const PARTS = [DUNE2, HEAT2, STRANGER];
 const svg = id => `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="hsl(${id % 14 * 26} 55% 35%)"/><circle cx="130" cy="120" r="70" fill="hsl(${id % 14 * 26 + 50} 70% 60%)"/></svg>`;
 async function open({ saved = [], online = true, ctx, sync } = {}) {
@@ -55,7 +55,7 @@ async function open({ saved = [], online = true, ctx, sync } = {}) {
       return r.fulfill({ headers, json: one ? { meta: LIB.find(f => f.id === one[1]) } : { metas: list } });
     }
     if (u.hostname === 'query.wikidata.org') {
-      if (u.search.includes('P156')) { page.asked.push('parts'); const t = id => ({ id: { value: id }, s: { value: 'own' } }); return r.fulfill({ headers, json: { results: { bindings: /tt1000004\b/.test(u.search) ? [{ id: { value: 'tt2000004' }, n: { value: '1' } }, t('tt1000004'), t('tt2000004')] : [] } } }); }
+      if (u.search.includes('P156') && !page.noWiki) { page.asked.push('parts'); const t = id => ({ id: { value: id }, s: { value: 'own' } }); return r.fulfill({ headers, json: { results: { bindings: /tt1000004\b/.test(u.search) ? [{ id: { value: 'tt2000004' }, n: { value: '1' } }, t('tt1000004'), t('tt2000004')] : [] } } }); }
       page.asked.push('wikidata'); return page.noWiki ? r.abort() : r.fulfill({ headers, json: { results: { bindings: [{ id: { value: 'tt2000002' }, egypt: { value: '2099-01-05T00:00:00Z' } }, { id: { value: 'nonsense' } }] } } }); }
     if (u.hostname.startsWith('my-movies-sync') && sync) {
       if (r.request().method() === 'OPTIONS') return r.fulfill({ headers });
@@ -263,7 +263,7 @@ test('the next part of a film comes first in More like this', async () => {
   const p = await open({ saved: [old('Jaws', 1)] }), first = async name => { await p.click(`#filmRows .card:has(.cap:text-is("${name}")) .tile >> nth=0`); await p.waitForSelector('.info .sub:has-text("Next part")'); const all = await p.$$eval('.info .reel .cap', n => n.map(x => x.textContent)); await p.click('.info .close, [aria-label="Close"]'); await p.waitForSelector('.info', { state: 'detached' }); return all; };
   await p.click('[data-tab=discover]'); await p.waitForSelector('#filmRows h2:has-text("Popular now")');
   assert.equal((await first('Dune'))[0], 'Dune: Part Two');
-  const heat = await first('Heat'); assert.equal(heat[0], 'Heat 2'); assert.ok(!heat.includes('Heat 3'));
+  p.noWiki = true; const heat = await first('Heat'); assert.equal(heat[0], 'Heat: The Return'); assert.ok(!heat.includes('Heat 3'));
   await p.done();
 });
 test('a season or the whole series is marked watched at once', async () => {
