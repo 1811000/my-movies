@@ -1,4 +1,4 @@
-import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, wait, showing, daysTo, trimShow, progress, key, readShows, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra, part, stem, planned, ownSeries, inOrder } from './logic.js';
+import { norm, length, trim, match, SORTS, arrange, count, stats, watched, views, withViews, pace, wait, showing, daysTo, trimShow, progress, key, readShows, NO_DATE, dated, suggest, MOODS, fits, readBackup, cleanExtra, part, stem, planned, ownSeries, inOrder, works, setName, byDay } from './logic.js';
 
 const PHOTO_API = 'https://dailyjoy-push.asser1811.workers.dev/photo';
 const SYNC_API = 'https://my-movies-sync.asser1811.workers.dev';
@@ -188,7 +188,7 @@ async function fill() {
       await patch(m.id, now => now.extra?.imdb === info.id ? { ...now, info, checked: Date.now() } : null, true);
     }
     await freshShows();
-  } catch (e) { console.error(e); } finally { filling = false; }   // no internet: the next opening tries again
+  } catch (e) { console.error(e); } finally { filling = false; drawSets(); }   // no internet: the next opening tries again
 }
 
 const REASONS = { limit: 'That’s all the photo searches for today. Try again tomorrow.', month_used_up: 'This month’s photo searches are used up.' };
@@ -485,6 +485,7 @@ function render() {
     keyed(n.lastChild, x.list, m => m.id, movieCard, fillMovieCard);
   });
   drawGoal();
+  drawSets();
   const ever = watched(movies).length > 0;
   $('statsCard').hidden = $('statsBtn').hidden = !ever;
   if (ever) {
@@ -613,6 +614,125 @@ async function findParts(film) {
   const number = good.find(f => { const p = part(f.name); return p.base === named.base && p.n === named.n + 1; }), data = inOrder(film, good, number?.id || next.find(id => good.some(f => f.id === id)));
   if (rows && hits) await box?.put(PARTS + film.id, new Response(JSON.stringify({ at: Date.now(), data }))).catch(() => {});
   return data;
+}
+
+/* ---------- people: every film of an actor or a director ---------- */
+const WIKI = 'https://query.wikidata.org/sparql?format=json&query=', PEOPLE = 'https://popcorn.local/person-';
+const quoted = s => '"' + s.replace(/["\\\n]/g, ' ') + '"';
+// Who it is comes from a film they are in, so two people with one name are not mixed up.
+async function findPerson(name, filmId) {
+  const box = await caches.open(DATA).catch(() => null), at = PEOPLE + filmId + '-' + encodeURIComponent(name), saved = await box?.match(at).then(r => r?.json()).catch(() => null);
+  if (saved && Date.now() - saved.at < 7 * 864e5) return saved.data;
+  const ask = `SELECT ?i (SAMPLE(?t) AS ?name) (MIN(?d) AS ?day) (MAX(?l) AS ?links) (GROUP_CONCAT(DISTINCT ?r) AS ?roles) (GROUP_CONCAT(DISTINCT ?k) AS ?kinds) (SAMPLE(?pic) AS ?photo) WHERE { hint:Query hint:optimizer "None" . ?x wdt:P345 ${quoted(filmId)} ; wdt:P57|wdt:P161|wdt:P725 ?p . ?p rdfs:label|skos:altLabel ?n . FILTER(STR(?n) = ${quoted(name)}) { ?m wdt:P57 ?p . BIND("d" AS ?r) } UNION { ?m wdt:P161|wdt:P725 ?p . BIND("a" AS ?r) } ?m wdt:P345 ?i ; wikibase:sitelinks ?l ; wdt:P31 ?kk . BIND(STRAFTER(STR(?kk), "entity/") AS ?k) OPTIONAL { ?m wdt:P577 ?d } OPTIONAL { ?m rdfs:label ?t . FILTER(LANG(?t) IN ("en", "mul")) } OPTIONAL { ?p wdt:P18 ?pic } } GROUP BY ?i`;
+  const rows = await direct(WIKI + encodeURIComponent(ask), 9000).catch(() => direct(WIKI + encodeURIComponent(ask))).then(d => d.results.bindings).catch(e => { console.error(e); return null; });
+  let list = works(rows || []).map(f => ({ ...f, poster: `https://images.metahub.space/poster/small/${f.id}/img` })), photo = rows?.find(b => b.photo)?.photo.value.replace(/^http:/, 'https:') || '';
+  if (list.length < 2) {
+    // Not known there: the library's own search, keeping only films that name this person.
+    const hits = await searchFilms(name), got = (await each(hits.map(f => f.id), id => lookup(id, 72))).filter(f => f && !f.genres.includes('Short') && [...f.cast, ...f.director].includes(name));
+    list = got.map(f => ({ ...f, later: !!wait(f) })); photo = '';
+  }
+  if (!rows && !list.length) throw Error('no answer');
+  const data = { list: list.map(f => ({ about: '', mins: 0, genres: [], rating: 0, cast: [], director: [], trailer: null, awards: '', ...f })), photo: photo && photo + '?width=240' };
+  if (rows && list.length) await box?.put(at, new Response(JSON.stringify({ at: Date.now(), data }))).catch(() => {});
+  return data;
+}
+const haveSeen = f => !!byFilm(f.id)?.watchedAt;
+// One bar piece for each film, or one long bar when there are many.
+const bar = (done, all) => { const n = el('i', { class: 'steps' + (all > 12 ? ' long' : ''), 'aria-hidden': 'true' }); if (all > 12) n.append(el('u', { style: 'width:' + done / all * 100 + '%' })); else n.append(...Array.from({ length: all }, (_, i) => el('u', { class: i < done ? 'on' : null }))); return n; };
+// Everything that is missing, added in one step and taken back in one step.
+async function addAll(list) {
+  const fresh = list.filter(f => !byFilm(f.id)).map((f, i) => ({ id: crypto.randomUUID(), title: f.name, watchedAt: null, photo: null, added: Date.now() - i, extra: { imdb: f.id }, info: f.mins && f.genres.length ? f : null, poster: f.poster, dirty: crypto.randomUUID() }));
+  if (!fresh.length) return;
+  tick();
+  const all = fn => store('readwrite', s => fresh.map(m => s.put(fn(m))).at(-1)).then(saved);
+  if (await guard(() => all(m => m))) toast(plural(fresh.length, 'movie') + ' added to My List', () => all(m => ({ id: m.id, deleted: true, dirty: crypto.randomUUID() })));
+  fill();
+}
+const addButton = list => { const left = list.filter(f => !byFilm(f.id)); return left.length ? el('button', { class: 'btn wide', style: 'margin-bottom:18px', onclick: () => addAll(left) }, icon('plus'), left.length === list.length ? 'Add all ' + list.length + ' to My List' : left.length === 1 ? 'Add the missing one to My List' : 'Add the other ' + left.length + ' to My List') : null; };
+function openPerson(name, filmId) {
+  tick();
+  openSheet(name, (box, close, l) => {
+    let data = null, shape = null;
+    const face = el('span', { class: 'face', 'aria-hidden': 'true', text: name.split(/\s+/).map(w => w[0]).slice(0, 2).join('') });
+    const load = () => {
+      box.replaceChildren(el('div', { class: 'who' }, face, el('span', {}, el('b', { text: 'Finding the movies…' }))), el('div', { class: 'grid flat' }, ...Array.from({ length: 6 }, () => el('div', { class: 'card' }, el('span', { class: 'pic' })))));
+      findPerson(name, filmId).then(d => {
+        data = d;
+        if (d.photo) { const i = el('img', { alt: '' }); i.onload = () => face.replaceChildren(i); i.src = d.photo; }
+        draw();
+      }).catch(e => { console.error(e); box.replaceChildren(offline(load)); });
+    };
+    const draw = () => {
+      if (!data) return;
+      const now = data.list.map(f => haveSeen(f) ? 2 : byFilm(f.id) ? 1 : 0).join('');
+      if (now === shape) return;
+      shape = now;
+      if (!data.list.length) return box.replaceChildren(el('p', { class: 'soft', text: 'No other movies found for ' + name + '.' }));
+      const out = data.list.filter(f => !f.later || haveSeen(f)), seen = out.filter(haveSeen), left = out.filter(f => !haveSeen(f)), later = data.list.filter(f => f.later && !haveSeen(f)).sort((a, b) => (a.out || '9').localeCompare(b.out || '9'));
+      const grid = (head, list, note) => list.length ? [el('h3', { class: 'part', text: head }), el('ul', { class: 'grid flat' }, ...list.map(f => { const c = filmCard(f); if (note) c.querySelector('.sub').textContent = f.out ? day(new Date(f.out + 'T12:00').getTime()) : 'Not out yet'; return c; }))] : [];
+      box.replaceChildren(el('div', { class: 'who' }, face, el('span', {}, el('b', { text: 'You watched ' + seen.length + ' of ' + out.length }), bar(seen.length, out.length))),
+        ...[addButton(out)].filter(Boolean), ...grid('Watched', seen), ...grid('Not watched yet', left), ...grid('Not out yet', later, true));
+    };
+    load();
+    return draw;
+  }, { full: true });
+}
+
+/* ---------- collections: the films of one story, and how far you are ---------- */
+const GROUPS = 'https://popcorn.local/groups';
+let sets = [], setsKey = '', setsRun = null, setsWait = 0;
+// For each saved film, the films of its own series. Only films not asked about in the last week are asked for.
+async function groupsOf(ids) {
+  const box = await caches.open(DATA).catch(() => null), known = await box?.match(GROUPS).then(r => r?.json()).catch(() => null) || {}, old = ids.filter(id => !(Date.now() - known[id]?.at < 7 * 864e5));
+  for (let i = 0; i < old.length; i += 80) {
+    const some = old.slice(i, i + 80), ask = `SELECT ?id ?s ?g WHERE { hint:Query hint:optimizer "None" . VALUES ?id { ${some.map(quoted).join(' ')} } ?f wdt:P345 ?id ; wdt:P179 ?s . ?m wdt:P179 ?s ; wdt:P345 ?g }`;
+    const rows = (await direct(WIKI + encodeURIComponent(ask))).results.bindings;
+    for (const id of some) known[id] = { at: Date.now(), ids: ownSeries(rows.filter(b => b.id?.value === id && /^tt\d+$/.test(b.g?.value)).map(b => [b.s.value, b.g.value]), id) };
+  }
+  if (old.length) await box?.put(GROUPS, new Response(JSON.stringify(known))).catch(() => {});
+  return known;
+}
+async function findSets() {
+  const mine = movies.filter(m => m.watchedAt && m.info && m.extra?.imdb), key = mine.map(m => m.extra.imdb).sort().join();
+  if (key === setsKey || setsRun || filling || Date.now() < setsWait || !navigator.onLine) return;
+  setsRun = (async () => {
+    const groups = await groupsOf(mine.map(m => m.extra.imdb)), next = [], used = new Set();
+    for (const m of mine) {
+      const id = m.extra.imdb;
+      if (used.has(id) || !groups[id].ids.length) continue;
+      const parts = await findParts(m.info);
+      if (!parts.length) continue;
+      const list = byDay([m.info, ...parts]);
+      for (const f of list) used.add(f.id);
+      next.push({ id: list[0].id, name: setName(list), list });
+    }
+    sets = next; setsKey = key;
+  })().catch(e => { console.error(e); setsWait = Date.now() + 6e5; }).finally(() => { setsRun = null; drawSets(); });
+}
+function drawSets() {
+  findSets().catch(console.error);
+  const box = $('sets'), all = sets.map(s => ({ ...s, done: s.list.filter(haveSeen).length })).filter(s => s.done), key = all.map(s => s.id + s.done + '/' + s.list.length).join();
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  // Unfinished ones first, the closest to done in front.
+  all.sort((a, b) => (a.done === a.list.length) - (b.done === b.list.length) || b.done / b.list.length - a.done / a.list.length);
+  box.replaceChildren(...all.length ? [shelf('Collections', all.map(s => el('li', {}, el('button', { class: 'saga', onclick: () => openSet(s.name, s.list) },
+    el('span', { class: 'trio' }, ...s.list.slice(0, 3).map(f => picture(f.poster, f.name))), el('b', { text: s.name }), el('span', { class: 'sub', text: s.done === s.list.length ? 'All ' + s.done + ' watched' : s.done + ' of ' + s.list.length + ' watched' }), bar(s.done, s.list.length)))))] : []);
+}
+function openSet(name, list) {
+  tick();
+  openSheet(name, box => {
+    const draw = () => {
+      const done = list.filter(haveSeen).length, missing = addButton(list);
+      box.replaceChildren(el('div', { class: 'who' }, el('span', {}, el('b', { text: done === list.length ? 'You watched them all' : done + ' of ' + list.length + ' watched' }), bar(done, list.length))), ...[missing].filter(Boolean),
+        ...list.map(f => {
+          const m = byFilm(f.id), pic = picture(m?.photo || f.poster, f.name), plus = m ? null : el('button', { class: 'quick', 'aria-label': 'Add ' + f.name + ' to My List', onclick: () => addFilm(f) }, el('span', {}, icon('plus')));
+          return el('div', { class: 'hit', style: 'padding-inline:0' }, el('button', { class: 'tile', onclick: () => openMovie({ film: f }, pic) }, pic, el('span', {}, el('b', { text: f.name }), el('span', { class: 'sub', text: [planned(f) ? '' : f.year, m?.watchedAt ? (dated(m.watchedAt) ? 'Watched ' + day(m.watchedAt) : 'Watched') : wait(f) ? 'Not out yet' : m ? 'On My List' : 'Not watched yet'].filter(Boolean).join(' · ') }))), m?.watchedAt ? el('span', { class: 'seenmark', 'aria-hidden': 'true' }, icon('check')) : plus);
+        }));
+    };
+    draw();
+    return draw;
+  });
 }
 
 function library({ at, genres, more, list, has, own, card, wide, names, kind }) {
@@ -1041,14 +1161,15 @@ function openMovie(x, source) {
   let details = first.f, gone = false, shape = '', shelfDone = false;
 
   // Parts are only rebuilt when something in them changed, so typing a note or sliding stars is never interrupted.
-  const head = el('div'), acts = el('div'), count = el('div'), mine = el('div'), text = el('div'), like = el('div');
-  info.append(head, acts, count, mine, text, like);
+  const head = el('div'), acts = el('div'), count = el('div'), mine = el('div'), text = el('div'), story = el('div'), like = el('div');
+  info.append(head, acts, count, mine, story, text, like);
   function now() { const v = view(x) || (details ? view({ film: details }) : null); if (v && !v.f) v.f = details; if (v && v.f && details?.id === v.f.id && !v.f.about) v.f = details; return v; }
   function draw() {
     const v = now();
     if (!v || gone) return;
     const f = v.f, state = JSON.stringify([v.title, v.photo?.length, f, v.id, v.watchedAt, { ...v.extra, rating: 0, note: 0 }]);
     mine.rate?.show(v.extra.rating || 0);
+    story.draw?.();
     if (state === shape) return;
     shape = state;
     const src = v.photo;
@@ -1086,8 +1207,9 @@ function openMovie(x, source) {
       circle('share', 'Share', () => share(now()))));
 
     drawMine(v);
-    const facts = [['Director', f?.director.join(', ')], ['Cast', f?.cast.slice(0, 5).join(', ')], ['Genres', f?.genres.join(', ')], ['Awards', f?.awards]].filter(r => r[1]);
-    text.replaceChildren(...[f?.about && el('p', { class: 'about', text: f.about }), facts.length && el('dl', { class: 'facts' }, ...facts.map(([a, b]) => el('div', {}, el('dt', { text: a }), el('dd', { text: b }))))].filter(Boolean));
+    const people = all => all?.length ? all.map(n => el('button', { class: 'name-link', text: n, onclick: () => openPerson(n, f.id) })) : null;
+    const facts = [['Director', people(f?.director)], ['Cast', people(f?.cast.slice(0, 8))], ['Genres', f?.genres.join(', ')], ['Awards', f?.awards]].filter(r => r[1]);
+    text.replaceChildren(...[f?.about && el('p', { class: 'about', text: f.about }), facts.length && el('dl', { class: 'facts' }, ...facts.map(([a, b]) => el('div', {}, el('dt', { text: a }), Array.isArray(b) ? el('dd', { class: 'people' }, ...b) : el('dd', { text: b }))))].filter(Boolean));
   }
   function drawMine(v) {
     const kind = v.m ? v.id + !!v.watchedAt : '';
@@ -1122,6 +1244,12 @@ function openMovie(x, source) {
     }
     if (mine.date && v.watchedAt) { const has = dated(v.watchedAt); mine.date.value = has ? isoDay(v.watchedAt) : ''; mine.when.textContent = has ? day(v.watchedAt) : 'Add the date'; }
   }
+  function drawStory(list) {
+    const name = setName(list), line = el('span', { class: 'sub' }), bars = el('span');
+    story.draw = () => { const done = list.filter(haveSeen).length; line.textContent = done === list.length ? 'All ' + done + ' watched' : done + ' of ' + list.length + ' watched'; bars.replaceChildren(bar(done, list.length)); };
+    story.replaceChildren(el('button', { class: 'box story', onclick: () => openSet(name, list) }, el('span', { class: 'trio' }, ...list.slice(0, 3).map(f => picture(f.poster, f.name))), el('span', { style: 'flex:1;min-width:0' }, el('b', { text: name + ' collection' }), line, bars), icon('next')));
+    story.draw();
+  }
   async function load() {
     const v = now();
     try {
@@ -1141,7 +1269,7 @@ function openMovie(x, source) {
         alike = pool.filter(p => !seen.has(p.id) && seen.add(p.id)).map(p => [p.genres.filter(n => g.includes(n)).length + (p.director.some(n => film.director.includes(n)) ? 2 : 0) + p.rating / 20, p]).sort((a, b) => b[0] - a[0]).slice(0, 12).map(p => p[1]);
         show();
       };
-      await Promise.all([more(), findParts(film).then(x => { parts = x; if (x.length) show(); })].map(p => p.catch(e => console.error(e))));
+      await Promise.all([more(), findParts(film).then(x => { parts = x; if (x.length) { show(); drawStory(byDay([film, ...x])); } })].map(p => p.catch(e => console.error(e))));
     } catch (e) { console.error(e); }
   }
 
@@ -1378,7 +1506,7 @@ function openStats() {
   openSheet('Your movies', box => {
     const draw = () => {
       const years = statsYears(), y = statsYear(), s = stats(movies, y), most = Math.max(...s.months), title = t => y ? t + ', ' + y : t;
-      const behind = (t, fits, sort, side) => () => { tick(); openBehind(t, () => watched(movies, y).filter(fits).sort(sort), side); };
+      const behind = (t, fits, sort, side, top) => () => { tick(); openBehind(t, () => watched(movies, y).filter(fits).sort(sort), side, top); };
       const num = (v, t, run) => el('button', { disabled: run ? null : '', onclick: run }, el('b', { text: v }), t);
       const list = (head, rows) => rows.length ? [el('h3', { class: 'soft', style: 'font-size:15px;margin-bottom:6px', text: head }), el('div', { class: 'group' }, ...rows.map(([n, c, run]) => el('button', { class: 'line', onclick: run }, el('span', { text: n }), el('span', { class: 'soft', text: c }), icon('next'))))] : [];
       box.replaceChildren(...(years.length ? [el('div', { class: 'chips', style: 'margin:0 -20px;padding-inline:20px' }, ...[0, ...years].map(v => el('button', { class: 'chip', text: v || 'All time', 'aria-pressed': v === y, onclick: () => { tick(); prefs.year = v; keep(); render(); } })))] : []),
@@ -1394,7 +1522,7 @@ function openStats() {
         }))] : []),
         ...(s.best ? list('Your favourite', [[s.best.title, stars(s.best), () => openMovie({ id: s.best.id })]]) : []),
         ...list('Most watched genres', s.genres.map(([n, c]) => [n, c, behind(title(n), m => m.info?.genres?.includes(n), newest, watchDay)])),
-        ...list('Directors', s.directors.map(([n, c]) => [n, c, behind(title(n), m => m.info?.director?.includes(n), newest, watchDay)])));
+        ...list('Directors', s.directors.map(([n, c]) => [n, c, behind(title(n), m => m.info?.director?.includes(n), newest, watchDay, () => el('button', { class: 'btn wide', style: 'margin-bottom:12px', text: 'All movies by ' + n, onclick: () => openPerson(n, movies.find(m => m.info?.director?.includes(n)).extra.imdb) }))])));
     };
     draw();
     return draw;

@@ -55,6 +55,11 @@ async function open({ saved = [], online = true, ctx, sync } = {}) {
       return r.fulfill({ headers, json: one ? { meta: LIB.find(f => f.id === one[1]) } : { metas: list } });
     }
     if (u.hostname === 'query.wikidata.org') {
+      const ask = u.searchParams.get('query'), row = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { value: String(v) }])), answer = all => r.fulfill({ headers, json: { results: { bindings: all.map(row) } } });
+      if (ask.includes('wdt:P725') && !page.noWiki) { page.asked.push('person'); return answer([
+        { i: 'tt1000001', name: 'Heat', day: '1995-12-15T00:00:00Z', links: 60, roles: 'a', kinds: 'Q11424' }, { i: 'tt5000001', name: 'Serpico', day: '1973-12-05T00:00:00Z', links: 42, roles: 'a', kinds: 'Q11424' }, { i: 'tt5000002', name: 'Insomnia', day: '2002-01-01T00:00:00Z', links: 50, roles: 'a', kinds: 'Q11424' },
+        { i: 'tt5000003', name: 'Heat 9', day: '2099-05-01T00:00:00Z', links: 9, roles: 'a', kinds: 'Q18011172' }, { i: 'tt5000004', name: 'Some Series', day: '2020-01-01T00:00:00Z', links: 30, roles: 'a', kinds: 'Q5398426' }]); }
+      if (ask.includes('VALUES ?id {') && !page.noWiki) { page.asked.push('groups'); return answer(ask.includes('tt1000004') ? [{ id: 'tt1000004', s: 'own', g: 'tt1000004' }, { id: 'tt1000004', s: 'own', g: 'tt2000004' }] : []); }
       if (u.search.includes('P156') && !page.noWiki) { page.asked.push('parts'); const t = id => ({ id: { value: id }, s: { value: 'own' } }); return r.fulfill({ headers, json: { results: { bindings: /tt1000004\b/.test(u.search) ? [{ id: { value: 'tt2000004' }, n: { value: '1' } }, t('tt1000004'), t('tt2000004')] : [] } } }); }
       page.asked.push('wikidata'); return page.noWiki ? r.abort() : r.fulfill({ headers, json: { results: { bindings: [{ id: { value: 'tt2000002' }, egypt: { value: '2099-01-05T00:00:00Z' } }, { id: { value: 'nonsense' } }] } } }); }
     if (u.hostname.startsWith('my-movies-sync') && sync) {
@@ -322,6 +327,29 @@ test('the next part of a film comes first in More like this', async () => {
   await p.click('[data-tab=discover]'); await p.waitForSelector('#filmRows h2:has-text("Popular now")');
   assert.equal((await first('Dune'))[0], 'Dune: Part Two');
   p.noWiki = true; const heat = await first('Heat'); assert.equal(heat[0], 'Heat: The Return'); assert.ok(!heat.includes('Heat 3'));
+  await p.done();
+});
+test('a name on the movie page opens everything that person made', async () => {
+  const p = await open({ saved: [old('Heat', 1, { watchedAt: Date.now() })] });
+  await p.click('[data-tab=seen]'); await p.click('#seen .tile:has-text("Heat")'); await p.click('.name-link:has-text("One Actor")');
+  const text = async () => (await p.innerText('.sheet')).replace(/\s+/g, ' ');
+  await p.waitForSelector('.sheet .who:has-text("You watched 1 of 3")');
+  assert.match(await text(), /Watched Heat.*Not watched yet Insomnia.*Serpico.*Not out yet Heat 9/); assert.doesNotMatch(await text(), /Some Series/);
+  await p.click('.sheet .btn:has-text("Add the other 2 to My List")'); await until(async () => (await p.db()).filter(m => !m.deleted).length === 3, 'both added'); assert.equal(await p.locator('.sheet .btn.wide').count(), 0);
+  await p.click('#undo'); await until(async () => (await p.db()).filter(m => !m.deleted).length === 1, 'both taken back'); await p.waitForSelector('.sheet .btn:has-text("Add the other 2")');
+  await p.click('.sheet [aria-label=Close]'); await p.waitForSelector('.sheet', { state: 'detached' });
+  p.noWiki = true; await p.click('.name-link:has-text("Dir")'); await p.waitForSelector('.sheet .note:has-text("Can’t reach")');
+  p.noWiki = false; await p.click('.sheet .note .btn'); await p.waitForSelector('.sheet .who:has-text("You watched 1 of 3")');
+  await p.done();
+});
+test('a collection shows how much of it is watched, and adds the rest', async () => {
+  const p = await open({ saved: [old('Dune', 1, { watchedAt: Date.now() }), old('Up', 2, { watchedAt: Date.now() })] });
+  await p.click('[data-tab=seen]'); await p.waitForSelector('#sets .saga:has-text("1 of 2 watched")'); assert.equal(await p.locator('#sets .saga').count(), 1);
+  await p.click('#sets .saga'); assert.match((await p.innerText('.sheet')).replace(/\s+/g, ' '), /^Dune .*1 of 2 watched .*missing one.*Watched .*Dune: Part Two/);
+  await p.click('.sheet .hit .tile:has-text("Part Two")'); await p.waitForSelector('.detail .story:has-text("Dune collection"):has-text("1 of 2 watched")');
+  await p.click('.acts .btn:has-text("Watched")'); await p.click('.sheet .line:has-text("Today")'); await p.waitForSelector('.detail .story:has-text("All 2 watched")');
+  await p.click('.detail [aria-label=Close]'); await p.waitForSelector('.sheet:has-text("You watched them all")');
+  assert.equal(p.asked.filter(a => a === 'groups').length, 2);
   await p.done();
 });
 test('a season or the whole series is marked watched at once', async () => {

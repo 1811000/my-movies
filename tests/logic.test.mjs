@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace, wait, trimShow, progress, readShows, part, stem, ownSeries, inOrder } from '../logic.js';
+import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace, wait, trimShow, progress, readShows, part, stem, ownSeries, inOrder, works, setName, byDay } from '../logic.js';
 
 const film = (name, more) => ({ id: 'tt1', name, year: '2000', genres: [], rating: 7, mins: 100, director: [], ...more });
 test('titles and lengths', () => {
@@ -83,4 +83,17 @@ test('the other parts of a film', () => {
   assert.deepEqual(inOrder(f('2', '2004-01-01'), [{ id: '5', out: '', year: '1999' }, ...all]).map(x => x.id), ['3', '1', '4', '5']);
   assert.deepEqual(inOrder(f('2', '2004-01-01'), [{ id: '5', name: 'Avatar 5', out: '2031-12-01' }, { id: '4', name: 'Avatar 4', out: '', year: '2018' }]).map(x => x.id), ['4', '5']);
   assert.deepEqual(inOrder(f('2', '2004-01-01'), all, '4').map(x => x.id), ['4', '1', '3']);
+});
+
+test('a person’s films leave out series, shorts and being filmed as oneself', () => {
+  const b = (i, name, kinds, more = {}) => Object.fromEntries(Object.entries({ i, name, kinds, links: 5, roles: 'a', day: '2000-01-01T00:00:00Z', ...more }).map(([k, v]) => [k, { value: String(v) }])), now = new Date(2027, 0, 2);
+  const got = works([b('tt1', 'Film', 'Q11424'), b('tt2', 'Series', 'Q5398426'), b('tt3', 'Short', 'Q11424 Q24862'), b('tt4', 'About me', 'Q93204'), b('tt5', 'My documentary', 'Q93204', { roles: 'a d' }), b('tt6', 'Next', 'Q11424', { day: '2027-05-01T00:00:00Z', links: 9 }), b('x', 'Bad', 'Q11424'), b('tt7', 'Nobody knows', 'Q11424', { links: 0 })], now);
+  assert.deepEqual(got.map(f => [f.id, f.later]), [['tt6', true], ['tt1', false], ['tt5', false]]);
+});
+test('collections have a short name and run from the first film to the last', () => {
+  const f = (name, out, rating = 8) => ({ name, out, year: out.slice(0, 4), rating });
+  assert.equal(setName([f('The Godfather', '1972-03-15'), f('The Godfather Part II', '1974-12-12')]), 'The Godfather');
+  assert.equal(setName([f('Dune: Part One', '2021-09-03'), f('Dune: Part Two', '2024-02-27')]), 'Dune');
+  assert.equal(setName([f('Batman Begins', '2005-06-15'), f('The Dark Knight', '2008-07-18')]), 'Batman Begins');
+  assert.deepEqual(byDay([f('C', '', 0), f('B', '2004-01-01'), f('A', '2001-01-01')]).map(x => x.name), ['A', 'B', 'C']);
 });
