@@ -54,8 +54,9 @@ export function count(list) {
 export const NO_DATE = 1, dated = t => t > 1e9;
 
 // Without a year: everything ever watched, movies without a date included.
+export const watched = (movies, year) => movies.filter(m => m.watchedAt && (!year || (dated(m.watchedAt) && new Date(m.watchedAt).getFullYear() === year)));
 export function stats(movies, year) {
-  const all = movies.filter(m => m.watchedAt && (!year || (dated(m.watchedAt) && new Date(m.watchedAt).getFullYear() === year))), rated = all.filter(m => m.extra?.rating);
+  const all = watched(movies, year), rated = all.filter(m => m.extra?.rating);
   const months = Array(12).fill(0);
   for (const m of all) if (dated(m.watchedAt)) months[new Date(m.watchedAt).getMonth()]++;
   return {

@@ -144,6 +144,19 @@ test('discover, genres, similar films, numbers, sorting', async () => {
   await p.click('#genres .chip:has-text("Horror")'); await p.waitForSelector('#genreGrid .card'); assert.ok(await p.locator('#genreGrid .card').count() >= 4);
   await p.click('#genreGrid .tile >> nth=0'); await p.waitForSelector('.detail .shelf .card'); await p.keyboard.press('Escape');
   await p.click('[data-tab=seen]'); await p.click('#statsCard'); assert.match(await p.innerText('.nums'), /1\s*movie\s*2\s*hours\s*4\.0/i); assert.equal(await p.locator('.bars').count(), 0); await p.click('.sheet .chip:has-text("2026")'); assert.match(await p.innerText('.nums'), /1\s*movie/); assert.equal(await p.locator('.bars').count(), 1);
+  const behind = async (from, title) => { await p.click(from); const s = p.locator('.sheet').last(); assert.match(await s.locator('h2').innerText(), title); assert.match(await s.innerText(), /Heat/); assert.doesNotMatch(await s.innerText(), /Alien/); await p.keyboard.press('Escape'); await until(async () => await p.locator('.sheet').count() === 1, 'list closed'); };
+  await behind('.bars button:not(:disabled)', /December 2026/); await behind('.nums button >> nth=0', /Watched, 2026/); await behind('.nums button >> nth=1', /Longest/); await behind('.nums button >> nth=2', /stars/);
+  const genre = p.locator('.sheet h3:has-text("genres") + .group .line >> nth=0'); await genre.click(); await p.locator('.sheet').last().locator('.hit .tile').click(); await p.waitForSelector('.detail'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+  await p.done();
+});
+test('the popcorn time follows the year chosen in the stats', async () => {
+  const p = await open({ saved: [old('Heat', 1, { watchedAt: Date.UTC(2027, 0, 1, 12) }), old('Up', 2, { watchedAt: Date.UTC(2026, 5, 1) }), old('Alien', 3, { watchedAt: 1 }), old('Her', 4)] });
+  await until(async () => (await p.db()).every(m => m.info), 'details');
+  const time = () => p.innerText('#statsBtn'), all = await time(); assert.doesNotMatch(all, / in /);
+  await p.click('#statsBtn'); await p.click('.sheet .chip:has-text("2027")');
+  const hours = (await p.innerText('.nums button >> nth=1')).match(/\d+/)[0]; assert.match(await time(), new RegExp('\\b' + hours + ' hours? in 2027')); assert.ok(parseInt(all.match(/\d+/)[0]) > +hours);
+  await p.reload(); await p.waitForSelector('#statsBtn:visible'); assert.match(await time(), /in 2027/);
+  await p.click('#statsBtn'); await p.click('.sheet .chip:has-text("All time")'); assert.equal(await time(), all);
   await p.done();
 });
 test('without internet the list opens and movies can still be added', async () => {
