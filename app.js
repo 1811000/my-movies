@@ -499,13 +499,71 @@ function wideCard(f, show) {
 }
 const offline = retry => el('div', { class: 'note' }, 'Can’t reach the movie library. Check your internet.', el('br'), el('button', { class: 'btn', text: 'Try again', onclick: retry }));
 // One Discover page: rows to look through, and a grid for each genre. Movies and series each have their own.
-function library({ at, genres, more, list, has, own, card, wide, names }) {
+/* ---------- coming soon: both lists refresh themselves once a day, on the phone ---------- */
+const COMING = 'https://popcorn.local/coming-';
+const direct = (url, ms = 20000) => fetch(url, { signal: AbortSignal.timeout(ms) }).then(r => { if (!r.ok) throw Error('status ' + r.status); return r.json(); });
+// Runs `fn` over a list, eight at a time. One that fails gives null.
+async function each(list, fn) {
+  const out = [], left = list.map((x, i) => [x, i]);
+  await Promise.all(Array.from({ length: 8 }, async () => { for (let n; (n = left.shift());) out[n[1]] = await fn(n[0]).catch(() => null); }));
+  return out;
+}
+const finders = {
+  // Wikidata knows which films are on their way, the library knows their day. Films already on the list are checked again, as days move.
+  async movie(old) {
+    // Film project, film, animated film, computer-animated film, 3D film, live-action film. Three years ahead at most, and not out anywhere yet.
+    const from = new Date(), to = new Date(); to.setFullYear(to.getFullYear() + 3);
+    const ask = `SELECT ?id (MAX(?n) AS ?known) (MIN(?g) AS ?egypt) WHERE { VALUES ?k { wd:Q18011172 wd:Q11424 wd:Q202866 wd:Q29168811 wd:Q20650540 wd:Q229390 } ?f wdt:P577 ?d . hint:Prior hint:rangeSafe true . FILTER(?d > "${isoDay(from)}T00:00:00Z"^^xsd:dateTime && ?d < "${isoDay(to)}T00:00:00Z"^^xsd:dateTime) ?f wdt:P31 ?k ; wdt:P345 ?id ; wikibase:sitelinks ?n . FILTER(?n > 4) FILTER NOT EXISTS { ?f wdt:P577 ?e . FILTER(?e <= "${isoDay(from)}T00:00:00Z"^^xsd:dateTime) } OPTIONAL { ?f p:P577 ?s . ?s pq:P291 wd:Q79 ; ps:P577 ?g } } GROUP BY ?id ORDER BY DESC(?known) LIMIT 60`;
+    const found = await direct('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(ask), 60000).then(d => d.results.bindings.map(b => [b.id.value, (b.egypt?.value || '').slice(0, 10)]).filter(b => /^tt\d+$/.test(b[0]))).catch(e => { console.error(e); return null; });
+    // The day it opens in Egypt, for the few films where Wikidata has it. The others keep the library's day.
+    const egypt = new Map(found || []);
+    const got = await each([...new Set([...old.map(f => f.id), ...egypt.keys()])], async id => {
+      const f = trim((await direct(`${INFO_API}/meta/movie/${id}.json`)).meta);
+      return f && f.poster && { id, name: f.name, year: f.year, out: egypt.get(id) || f.out, egypt: !!egypt.get(id), poster: f.poster };
+    });
+    const now = new Map(got.filter(Boolean).map(f => [f.id, f]));
+    // Without an answer about a film, what was known about it stays. Without any new answer, try again next time.
+    return { list: [...old.map(f => now.get(f.id) || f), ...[...now.values()].filter(f => !old.some(o => o.id === f.id))], ok: !!found && now.size > 0 };
+  },
+  // Popular running series whose next season, or very first one, has a day.
+  async series(old) {
+    const pages = (await each([0, 50, 100, 150], n => direct(`${INFO_API}/catalog/series/top/skip=${n}.json`))).filter(Boolean);
+    const ids = [...new Set([...old.map(f => f.id), ...pages.flatMap(d => d.metas || []).filter(m => m.status !== 'Ended').map(m => m.id)])];
+    const got = await each(ids, async id => {
+      const f = trimShow((await direct(`${INFO_API}/meta/series/${id}.json`)).meta), v = f?.eps.filter(v => v.e === 1 && v.at > Date.now()).sort((a, b) => a.at - b.at)[0];
+      return { id, name: f?.name, year: f?.year, at: v?.at, out: v ? isoDay(v.at) : '', what: v && (v.s === 1 ? 'New' : 'Season ' + v.s), poster: f?.poster };
+    });
+    const now = new Map(got.filter(Boolean).map(f => [f.id, f]));
+    return { list: [...old.filter(f => !now.has(f.id)), ...[...now.values()].filter(f => f.out && f.poster)], ok: pages.length > 0 && now.size > 0 };
+  }
+};
+// Calls `show` with what is known now, and again once a refresh brought news.
+async function coming(kind, show) {
+  const box = await caches.open(DATA).catch(() => null), saved = await box?.match(COMING + kind).then(r => r?.json()).catch(() => null);
+  const ahead = list => list.filter(f => f.at ? f.at > Date.now() : f.out ? daysTo(f.out) > 0 : f.year >= new Date().getFullYear()).sort((a, b) => (a.out || a.year + '-99').localeCompare(b.out || b.year + '-99'));
+  const old = ahead(saved?.list || (await direct('coming.json').catch(() => ({})))[kind] || []);
+  show(old);
+  if (saved && Date.now() - saved.at < 864e5) return;
+  const { list, ok } = await finders[kind](old);
+  if (!ok && !list.length) return;
+  const next = ahead(list);
+  if (ok) await box?.put(COMING + kind, new Response(JSON.stringify({ at: Date.now(), list: next }))).catch(() => {});
+  show(next);
+}
+// An episode comes out at one moment everywhere, so its day and hour are shown on this phone's clock.
+const moment = t => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+function soonText(f) {
+  const out = f.at ? isoDay(f.at) : f.out, n = out && daysTo(out), when = !out ? f.year : n <= 0 ? 'Today' : n === 1 ? 'Tomorrow' : n < 60 ? 'In ' + n + ' days' : f.at ? '' : 'In ' + Math.round(n / 30.4) + ' months';
+  return [[f.what, when].filter(Boolean).join(' · '), f.at ? moment(f.at) : out && day(new Date(out + 'T12:00').getTime()) + (f.egypt ? ', Egypt' : '')].filter(Boolean);
+}
+
+function library({ at, genres, more, list, has, own, card, wide, names, kind }) {
   const rows = $(at + 'Rows'), grid = $(at + 'Grid'), chips = $(at + 'Genres'), end = $(at + 'More');
-  let shelves = null, browsing = null, loadedAt = 0, moreSeen = null, page = 0, loading = false;
+  let shelves = null, shown = '', browsing = null, loadedAt = 0, moreSeen = null, page = 0, loading = false;
   const drawChips = () => keyed(chips, genres, g => g, g => el('button', { class: 'chip', text: g, onclick: () => browse(browsing === g ? null : g) }), (n, g) => n.setAttribute('aria-pressed', browsing === g));
   async function open() {
     drawChips();
-    if (browsing || (shelves && Date.now() - loadedAt < 6 * 36e5)) return;
+    if (browsing || (shelves && Date.now() - loadedAt < 36e5)) return;
     loadedAt = Date.now();
     if (!shelves) rows.replaceChildren(shelf('', ghosts(2), true), shelf('Popular now', ghosts(5)));
     const y = new Date().getFullYear();
@@ -514,9 +572,20 @@ function library({ at, genres, more, list, has, own, card, wide, names }) {
     shelves = true;
     // A year that has just begun has few films, so last year's fill the shelf up.
     const recent = [...fresh, ...before].slice(0, 20), liked = suggest(own(), [...top, ...recent, ...best]), cards = all => all.map(f => card(f));
+    // The lists are fetched anew every 12 hours. The page is only drawn again when something changed, or a day has passed.
+    const now = [isoDay(Date.now()), ...[top, recent, best, liked].map(l => l.map(f => f.id).join())].join('|');
+    if (now === shown && rows.querySelector('.coming')) return;
+    shown = now;
+    const soon = el('div', { class: 'coming' });
+    coming(kind, all => {
+      const at = soon.querySelector('.reel')?.scrollLeft || 0;
+      soon.replaceChildren(...all.length ? [shelf('Coming soon', all.slice(0, 80).map(f => { const c = card({ genres: [], rating: 0, ...f }); c.querySelector('.sub').replaceWith(...soonText(f).map(text => el('span', { class: 'sub', text }))); return c; }))] : []);
+      if (at) soon.querySelector('.reel').scrollLeft = at;
+    }).catch(e => console.error(e));
     const head = [...top.slice(0, 20).filter(f => f.back && !has(f.id)), ...top].slice(0, 6);
     rows.replaceChildren(...[
       shelf('', [...new Set(head)].map(f => wide(f)), true),
+      soon,
       liked.length > 3 && shelf('Because of what you like', cards(liked)),
       top.length && shelf('Popular now', cards(top.slice(0, 20))),
       recent.length && shelf(names.fresh, cards(recent)),
@@ -553,7 +622,7 @@ function library({ at, genres, more, list, has, own, card, wide, names }) {
   }
   return open;
 }
-const discover = library({ at: 'film', genres: GENRES, more: pages.discover, list: (id, opts) => catalog(id, opts), has: byFilm, own: () => movies, card: f => filmCard(f), wide: f => wideCard(f), names: { fresh: 'New movies' } });
+const discover = library({ at: 'film', genres: GENRES, more: pages.discover, list: (id, opts) => catalog(id, opts), has: byFilm, own: () => movies, card: f => filmCard(f), wide: f => wideCard(f), names: { fresh: 'New movies' }, kind: 'movie' });
 
 /* ---------- series: their own section, kept in their own database on this device ---------- */
 let shows = [];
@@ -676,7 +745,7 @@ function showCard(f) {
   return li;
 }
 const quickShow = f => byShow(f.id) ? openShow(f) : addShow(f);
-const discoverShows = library({ at: 'show', genres: [...GENRES, 'Reality-TV'], more: pages.series, list: (id, opts) => showList(opts, id), has: byShow, own: () => shows.map(x => ({ title: x.title, extra: { imdb: x.id }, info: x.info })), card: showCard, wide: f => wideCard(f, true), names: { fresh: 'New series' } });
+const discoverShows = library({ at: 'show', genres: [...GENRES, 'Reality-TV'], more: pages.series, list: (id, opts) => showList(opts, id), has: byShow, own: () => shows.map(x => ({ title: x.title, extra: { imdb: x.id }, info: x.info })), card: showCard, wide: f => wideCard(f, true), names: { fresh: 'New series' }, kind: 'series' });
 // The two halves of the Series page. Each keeps its own place when going back and forth.
 let half = 'mine';
 const places = { mine: 0, find: 0 };
@@ -707,7 +776,7 @@ function openShow(f) {
       box.replaceChildren(wide, el('p', { class: 'meta' }, d.rating ? el('span', { class: 'gold', text: '★ ' + d.rating.toFixed(1) + ' · ' }) : null, [d.years, plural(seasons.length, 'season'), d.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · ')),
         !x ? el('button', { class: 'btn white wide', onclick: () => addShow(d) }, icon('plus'), 'Add to my series')
           : p.next ? el('button', { class: 'btn white wide next-ep', onclick: () => tickEpisode(f.id, p.next) }, icon('check'), 'Watched ' + epName(p.next))
-          : el('div', { class: 'box mine', style: 'margin-top:0' }, el('b', { class: 'days', text: p.soon ? airs(p.soon.at) : d.going ? 'You’re up to date' : 'Finished' }), el('p', { class: 'soft', text: p.soon ? epName(p.soon) + ' comes out ' + day(p.soon.at) : d.going ? 'No day yet for the next episode' : plural(p.count, 'episode') + ' watched' })),
+          : el('div', { class: 'box mine', style: 'margin-top:0' }, el('b', { class: 'days', text: p.soon ? airs(p.soon.at) : d.going ? 'You’re up to date' : 'Finished' }), el('p', { class: 'soft', text: p.soon ? epName(p.soon) + ' comes out ' + moment(p.soon.at) : d.going ? 'No day yet for the next episode' : plural(p.count, 'episode') + ' watched' })),
         el('div', { class: 'circ' },
           d.trailer && el('button', { onclick: () => openTrailer(d.name, d.trailer) }, el('i', {}, icon('play')), 'Trailer'), whereLink(d.name),
           el('button', { onclick: () => share({ title: d.name, year: d.year, imdb: d.id }) }, el('i', {}, icon('share')), 'Share')),
@@ -717,7 +786,7 @@ function openShow(f) {
           seasons.length > 1 && aired.length ? el('button', { class: 'btn' + (all ? ' on' : ''), 'aria-pressed': all, onclick: () => markMany(d, aired, !all, 'Season ' + season) }, all && icon('check'), all ? 'Season ' + season + ' watched' : 'Mark season ' + season) : '',
           el('button', { class: 'btn' + (whole ? ' on' : ''), 'aria-pressed': whole, onclick: () => markMany(d, airedAll, !whole, 'Whole series') }, whole && icon('check'), whole ? 'All watched' : 'Mark whole series')) : '',
         list.length ? el('div', { class: 'group' }, ...list.map(v => { const has = !!x?.done[key(v)], out = v.at && v.at <= Date.now();
-          return el('button', { class: 'line ep' + (has ? ' in' : ''), disabled: !x || (!out && !has), 'aria-pressed': has, onclick: () => tickEpisode(f.id, v) }, el('span', {}, v.e + '. ' + (v.name || 'Episode ' + v.e), el('small', { text: v.at ? (out ? day(v.at) : airs(v.at)) : 'No day yet' })), el('i', { class: 'dot' }, has ? icon('check') : '')); })) : el('p', { class: 'soft', text: 'No episodes listed yet.' }),
+          return el('button', { class: 'line ep' + (has ? ' in' : ''), disabled: !x || (!out && !has), 'aria-pressed': has, onclick: () => tickEpisode(f.id, v) }, el('span', {}, v.e + '. ' + (v.name || 'Episode ' + v.e), el('small', { text: v.at ? (out ? day(v.at) : airs(v.at) + (v.at - Date.now() < 60 * 864e5 ? ' · ' + moment(v.at) : '')) : 'No day yet' })), el('i', { class: 'dot' }, has ? icon('check') : '')); })) : el('p', { class: 'soft', text: 'No episodes listed yet.' }),
         d.about ? el('p', { class: 'about', text: d.about }) : '',
         x ? el('button', { class: 'text-btn danger', style: 'margin-top:10px', text: 'Remove from my series', onclick: () => { l.close(); removeShow(f.id); } }) : '');
       box.scrollTop = at;
@@ -1493,6 +1562,10 @@ const wake = () => { if (document.hidden) return renew(); refresh().then(fill).t
 document.addEventListener('visibilitychange', wake);
 window.addEventListener('online', wake);
 setInterval(() => { if (!document.hidden) sync(); }, 30000);
+// Discover keeps itself fresh while it is open, and when the app is opened again.
+const freshLists = () => { if (document.hidden || !navigator.onLine) return; if (tab === 'discover') discover(); else if (tab === 'series' && half === 'find') discoverShows(); };
+document.addEventListener('visibilitychange', freshLists);
+setInterval(freshLists, 10 * 60000);
 // Looks for a new version on coming back (wake) and every minute while the app stays open.
 setInterval(() => { if (!document.hidden && navigator.onLine) reg?.update().catch(() => {}); }, 60000);
 window.addEventListener('pageshow', e => { if (e.persisted) wake(); });
