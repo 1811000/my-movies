@@ -17,6 +17,8 @@
 
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
+/* The other tabs stay laid out while they wait, so going back to one is instant. */
+@supports(content-visibility:hidden){.page[hidden]{display:block!important;content-visibility:hidden;z-index:-1}.page.warm[hidden]{content-visibility:visible;opacity:0;pointer-events:none}}
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--ink)}
 /* iPhone gives a Home Screen page that is shorter than the screen a view that stops too early (WebKit bug 301108). */
 html.installed{min-height:min(100lvh,calc(100% + var(--t)))}
@@ -33,6 +35,8 @@ a{color:inherit;text-decoration:none}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .soft{color:var(--soft)}.pad{padding:24px var(--side)}
 .glass{background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(1.7);backdrop-filter:blur(24px) saturate(1.7);box-shadow:inset 0 0 0 .5px rgb(var(--i)/.19),inset 0 1px 0 rgb(var(--i)/.12)}
+/* No blur under an open window: it is darkened there, and the blur is drawn again at every step of a scroll. */
+[aria-hidden=true] .glass{-webkit-backdrop-filter:none;backdrop-filter:none}
 .round{display:grid;place-items:center;width:44px;height:44px;border-radius:50%}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;padding:0 20px;border-radius:25px;font-weight:600;white-space:nowrap;background-color:var(--card2)}
 .btn.glass{background-color:var(--glass)}
@@ -148,7 +152,9 @@ a{color:inherit;text-decoration:none}
 .rate{display:inline-block;padding:6px 10px;touch-action:none;cursor:pointer;border-radius:16px}
 
 /* movie page: its top is the poster at full width, so it can grow straight out of a poster */
-.layer{position:fixed;inset:0;z-index:20}
+.layer{position:fixed;inset:0;z-index:20}.layer:not(.find){pointer-events:none}.layer>*{pointer-events:auto}
+/* Never position:absolute for a whole layer: on an iPhone that ends a status bar's height above the bottom of the screen. */
+.installed .find{box-shadow:0 130px 0 var(--bg)}
 .detail{position:absolute;inset:0;width:min(100%,560px);margin:auto;overflow:hidden;background:var(--bg);transform-origin:0 0;will-change:transform}
 .detail .scroll{position:absolute;inset:0;overflow:hidden auto;overscroll-behavior-y:contain;scrollbar-width:none}
 .detail .poster{position:relative;width:100%;aspect-ratio:2/3}.detail .poster::before{content:"";position:absolute;z-index:1;inset:0 0 auto;height:calc(var(--t) + 60px);background:linear-gradient(#0009,#0000)}.detail .poster>.pic{border-radius:0;font-size:0}.detail .poster>.pic::after{display:none}
@@ -173,7 +179,7 @@ a{color:inherit;text-decoration:none}
 
 /* sheets */
 .scrim{position:absolute;inset:0;background:#000000a6}
-.sheet{position:absolute;left:0;right:0;bottom:var(--kb,0px);width:min(100%,560px);margin:0 auto;max-height:calc(var(--seen,100%) - var(--t) - 14px);display:flex;flex-direction:column;overflow:hidden;border-radius:34px 34px 0 0;background:var(--card)}
+.sheet{position:absolute;left:0;right:0;bottom:var(--kb,0px);width:min(100%,560px);margin:0 auto;max-height:calc(var(--seen,100%) - var(--t) - 14px);display:flex;flex-direction:column;border-radius:34px 34px 0 0;background:var(--card)}
 .sheet.full{height:calc(100% - var(--t) - 14px)}
 .grab{flex:none;height:24px;display:grid;place-items:center}.grab::after{content:"";width:38px;height:5px;border-radius:3px;background:rgb(var(--i)/.3)}
 .sheet .title{flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 20px 10px}.sheet .title h2{font-size:22px;font-weight:700;letter-spacing:-.01em}.sheet .title .round{width:44px;height:44px;margin:-4px -8px -4px 0;background:none}.sheet .title .round svg{width:30px;height:30px;padding:7px;border-radius:50%;background:rgb(var(--i)/.12);stroke-width:3}
@@ -187,7 +193,7 @@ a{color:inherit;text-decoration:none}
 .video{aspect-ratio:16/9;width:100%;border:0;border-radius:18px;background:#000;display:block;margin-bottom:14px}
 
 /* search */
-.find{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--bg)}
+.find{display:flex;flex-direction:column;background:var(--bg)}
 .find-top{flex:none;display:flex;align-items:center;gap:12px;width:min(100%,640px);margin:0 auto;padding:calc(var(--t) + 8px) var(--side) 10px}
 .find-box{flex:1;display:flex;align-items:center;gap:8px;height:46px;padding:0 14px;border-radius:23px;background:var(--card2);color:var(--soft)}.find-box input{flex:1;height:100%;border:0;background:none;color:var(--ink);outline:0;font-size:17px}.find-box input::-webkit-search-cancel-button{display:none}
 .find .scroll{flex:1;overflow:hidden auto;overscroll-behavior:contain;padding-bottom:calc(var(--kb,0px) + 30px + var(--b));scrollbar-width:none}.find .scroll>*{max-width:640px;margin-left:auto;margin-right:auto}
@@ -256,4 +262,4 @@ a{color:inherit;text-decoration:none}
 .bt-first{margin:0 0 18px;text-align:center}.bt-first .tile{display:block;width:min(56%,230px);margin:auto}.bt-first>b{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;font-size:22px}.bt-first>b svg{width:24px;height:24px;color:var(--star)}.bt-n{flex:0 0 26px;text-align:center;font-size:20px;color:var(--soft)}
 /* What is off screen is skipped until it comes near: long lists stay light. */
 #seen>section{content-visibility:auto;contain-intrinsic-size:auto 480px}#todo>.card,#filmGrid>.card,.dy{content-visibility:auto;contain-intrinsic-size:auto 118px auto 215px}.shelf{content-visibility:auto;contain-intrinsic-size:auto 250px}
-.dy{contain-intrinsic-size:auto 440px}.spin-row{will-change:transform}.sheet .scroll{background:var(--card)}.dy .pic img,.grid.flat .pic img{transition:none}
+.dy-days{margin-bottom:5px}.dy{contain-intrinsic-size:auto 440px}.spin-row{will-change:transform}.sheet .scroll{background:var(--card)}.dy .pic img,.grid.flat .pic img{transition:none}

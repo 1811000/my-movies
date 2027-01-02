@@ -141,7 +141,7 @@ test('pull down closes the movie page, a small pull does not, neither does scrol
   await finger(p, '.detail', [150, 200], [150, 420]); await p.waitForTimeout(120); assert.equal(await p.locator('.detail').count(), 0);
   await p.click('#heroOpen'); await finger(p, '.detail', [6, 300], [200, 310]); await p.waitForTimeout(120); assert.equal(await p.locator('.detail').count(), 0);
   await p.click('#settings'); await finger(p, '.sheet', [150, 60], [150, 260]); await p.waitForTimeout(120); assert.equal(await p.locator('.sheet').count(), 0);
-  assert.equal(await p.evaluate(() => document.getElementById('app').inert), false);
+  assert.equal(await p.evaluate(() => document.getElementById('app').hasAttribute('aria-hidden')), false);
   await p.done();
 });
 test('press and hold opens the menu, a swipe does not', async () => {
@@ -452,4 +452,43 @@ test('Watched asks when; without a day it is still watched, and the day can be a
   await p.click('[data-tab=discover]'); await p.click('.shelf:not(:first-child) .tile:has-text("Jaws") >> nth=0'); await p.click('.acts .btn:has-text("Watched")'); await p.click('.sheet .line:has-text("Today")');
   await until(async () => (await p.db()).some(m => m.title === 'Jaws' && m.watchedAt > 1e12), 'added as watched');
   await p.done();
+});
+test('Check for updates says when all is well, and brings a new version in by itself', async () => {
+  let version = 1, broken = false;
+  const s = http.createServer((q, r) => { const name = q.url.split('?')[0]; if (broken && name === '/sw.js') { r.writeHead(500); return r.end(); } const f = path.join(root, name.replace(/\/$/, '/index.html')); fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': types[path.extname(f)] || 'text/plain' }); r.end(name === '/sw.js' ? String(d).replace(/my-movies-v\d+/, 'my-movies-v' + version) : d); }); });
+  await new Promise(go => s.listen(0, go));
+  const ctx = await browser.newContext({ ...devices['iPhone 15'], reducedMotion: 'reduce' }), p = await ctx.newPage(), at = `http://localhost:${s.address().port}/`;
+  p.setDefaultTimeout(8000);
+  await p.goto(at); await p.waitForFunction(() => navigator.serviceWorker.controller); await p.waitForSelector('#search:enabled');
+  const line = p.locator('.sheet .line:has-text("Check for updates")');
+  await p.click('#settings'); await line.click(); await p.waitForSelector('.sheet .line:has-text("Up to date")');
+  broken = true; await line.click(); await p.waitForSelector('.sheet .line:has-text("Try again")'); broken = false;
+  version = 2; await line.click();
+  await p.waitForSelector('#toast.show:has-text("Popcorn just updated")');
+  await p.click('#settings'); await p.waitForSelector('.sheet :text("Version 2.")');
+  await ctx.close(); s.close();
+});
+test('search covers the whole screen, also where an iPhone makes the page shorter than the screen', async () => {
+  const p = await open({ saved: [old('Heat', 1)] });
+  const seen = () => p.evaluate(() => getComputedStyle(document.getElementById('app')).opacity);
+  await p.click('#search'); assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.find')).position), 'fixed');
+  await until(async () => await seen() === '0', 'the page under search is hidden');
+  await p.click('.find .text-btn'); assert.equal(await seen(), '1');
+  await p.click('#settings'); await p.waitForTimeout(100); assert.equal(await seen(), '1');
+  await p.keyboard.press('Escape'); await p.done();
+});
+test('with movement on: long pages fill in by themselves, and everything is back after closing', async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 15'], timezoneId: 'Africa/Cairo', serviceWorkers: 'block' }), now = Date.now();
+  const p = await open({ ctx, saved: Array.from({ length: 12 }, (_, i) => old('Film ' + i, i, { watchedAt: now - i * 31 * 864e5 })) });
+  await p.click('[data-tab=seen]'); await p.click('#diaryBtn'); await p.waitForSelector('.dy-day.on');
+  const full = () => p.locator('.dy-day.on').count();
+  await until(async () => await full() === 12, 'every month is filled');
+  await p.keyboard.press('Escape'); await p.waitForSelector('.sheet', { state: 'detached' });
+  await p.click('[data-tab=list]'); await p.click('#search'); await p.waitForTimeout(400); await p.keyboard.type('heat'); await p.waitForSelector('.hit b:text-is("Heat")');
+  await p.click('.hit .tile'); await p.waitForSelector('.detail .facts'); await p.waitForTimeout(700);
+  assert.deepEqual(await p.evaluate(() => [document.getElementById('app').style.opacity, document.querySelector('.find').style.opacity]), ['0', '0']);
+  await p.keyboard.press('Escape'); await p.waitForSelector('.detail', { state: 'detached' }); assert.equal(await p.evaluate(() => document.querySelector('.find').style.opacity), '');
+  await p.keyboard.press('Escape'); await p.waitForSelector('.find', { state: 'detached' });
+  assert.deepEqual(await p.evaluate(() => { const a = document.getElementById('app'); return [a.style.opacity, a.hasAttribute('aria-hidden')]; }), ['', false]);
+  await p.click('[data-tab=seen]'); await p.click('#statsCard'); await p.waitForSelector('.sheet'); await p.done();
 });
