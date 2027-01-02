@@ -207,6 +207,22 @@ test('coming soon waits in its own row with a countdown', async () => {
   await p.click('#soon .tile'); await p.waitForSelector('.days'); assert.match(await p.innerText('.detail'), /Jun 30, 2099/);
   await p.done();
 });
+test('films in theaters have their own row on My List', async () => {
+  const ago = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), film = (title, n, out) => old(title, n, { added: Date.now(), extra: { imdb: 'tt900000' + n }, info: { id: 'tt900000' + n, name: title, year: out.slice(0, 4), out, genres: ['Drama'], cast: [], director: [], mins: 100, rating: 7, poster: null }, checked: Date.now() });
+  const p = await open({ saved: [old('Heat', 1, { added: Date.now() + 9e5 }), film('New One', 2, ago(10)), film('Newest', 3, ago(2)), film('Gone', 4, ago(60)), { ...film('Seen', 5, ago(5)), watchedAt: Date.now() }] });
+  await p.waitForSelector('#cinemaBox:visible'); assert.deepEqual(await p.$$eval('#cinema .cap', n => n.map(x => x.textContent)), ['Newest', 'New One']); assert.match(await p.innerText('#cinemaBox'), /In theaters[\s\S]*Since /);
+  const list = await p.innerText('#todo'); assert.match(list + await p.innerText('#heroTitle'), /Gone/); assert.doesNotMatch(list, /New One|Newest/);
+  await p.click('#cinema .tile'); await p.waitForSelector('.detail'); await p.done();
+});
+test('Discover has the films in theaters, for movies only', async () => {
+  const was = SOON.released; SOON.released = new Date(Date.now() - 5 * 864e5).toISOString();
+  try {
+    const p = await open({ saved: [old('Heat', 1)] }), row = s => p.locator(s + ' .shelf:has(h2:text-is("In theaters"))');
+    await p.click('[data-tab=discover]'); await row('#filmRows').waitFor(); assert.match(await row('#filmRows').innerText(), /Shrek 5\s+Since /); assert.equal(await row('#filmRows').locator('.card').count(), 1);
+    await p.click('[data-tab=series]'); await p.click('#showBrowse'); await p.waitForSelector('#showRows h2:has-text("Popular now")'); assert.equal(await row('#showRows').count(), 0);
+    await p.done();
+  } finally { SOON.released = was; }
+});
 test('an awaited film that is out is told once, on opening', async () => {
   const film = (id, title, out, n) => old(title, n, { added: Date.UTC(2026, 0, 1), extra: { imdb: id }, info: { id, name: title, year: out.slice(0, 4), out, genres: [], cast: [], director: [], mins: 100, rating: 0, poster: null }, checked: Date.now() });
   const was = SOON.released; SOON.released = '2026-12-30T00:00:00.000Z';

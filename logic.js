@@ -35,6 +35,8 @@ export function wait(f, now = new Date()) {
   if (f?.out) { const n = daysTo(f.out, now); return n > 0 ? n : null; }
   return f?.year > now.getFullYear() ? Infinity : null;
 }
+// In theaters: out for 45 days at most, the time most films stay there. Nobody publishes which cinemas still show one.
+export const showing = (f, now = new Date()) => { const n = f?.out ? daysTo(f.out, now) : 1; return n <= 0 && n >= -45; };
 
 /* Series. An episode is { s, e, name, at }, `at` being when it airs in milliseconds, 0 when nobody knows. */
 export function trimShow(m) {

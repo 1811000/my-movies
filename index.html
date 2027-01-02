@@ -59,6 +59,7 @@ if (navigator.standalone || matchMedia('(display-mode:standalone)').matches) doc
         <div class="row"><button id="heroDone" class="btn white"><svg><use href="#i-check"/></svg>Watched</button><button id="heroPick" class="btn glass"><svg><use href="#i-dice"/></svg>Pick for me</button></div></div>
     </div>
     <div id="empty" class="empty" hidden><div class="fan" aria-hidden="true"><i></i><i></i><i></i></div><h2 id="emptyHead"></h2><p id="emptyText"></p><button id="emptyAdd" class="btn white"><svg><use href="#i-search"/></svg>Find a movie</button><button id="emptyRestore" class="text-btn">Bring back a backup</button></div>
+    <section id="cinemaBox" class="shelf" hidden><h2>In theaters</h2><ul class="reel" id="cinema"></ul></section>
     <section id="soonBox" class="shelf" hidden><h2>Coming soon</h2><ul class="reel" id="soon"></ul></section>
     <section id="listBox" hidden>
       <div class="head"><h1 id="listHead">My List</h1><button id="sort" class="text-btn"><svg><use href="#i-sort"/></svg><span id="sortLabel"></span></button></div>
