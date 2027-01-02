@@ -221,23 +221,45 @@ function hideToast() { $('toast').classList.remove('show'); undoRun = null; }
 $('undo').onclick = async () => { const run = undoRun; hideToast(); if (run) await guard(run); };
 
 /* ---------- what you can do with a movie ---------- */
-async function addFilm(f, watched) {
+const noon = (y, m, d) => Math.min(new Date(y, m, d, 12).getTime(), Date.now());
+const watchedText = (title, t) => title + (isoDay(t) === isoDay(Date.now()) ? ' marked as watched' : ' watched on ' + day(t));
+// Every way of marking a movie watched asks for the day first. Closing the question changes nothing.
+function askWhen(title, save) {
+  openSheet('When did you watch it?', (box, close) => {
+    const pick = t => { close(); save(t); }, now = new Date(), before = noon(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const row = (label, t) => el('button', { class: 'line', onclick: () => pick(t || Date.now()) }, el('span', { text: label }), el('span', { class: 'soft', text: day(t || now) }));
+    // The iPhone's date wheel reports every turn, so another day is only saved with the button.
+    const date = el('input', { type: 'date', 'aria-label': 'Another day', max: isoDay(now) }), shown = el('span', { class: 'soft', text: 'Choose' }), done = el('button', { class: 'btn white wide', text: 'Save', hidden: true });
+    let chosen = 0;
+    date.oninput = date.onchange = () => {
+      const [y, m, d] = date.value.split('-').map(Number);
+      chosen = date.value && y > 1900 ? noon(y, m - 1, d) : 0;
+      done.hidden = !chosen;
+      shown.textContent = chosen ? day(chosen) : 'Choose';
+    };
+    done.onclick = () => pick(chosen);
+    box.append(el('p', { class: 'soft', style: 'margin:-4px 0 14px', text: title }), el('div', { class: 'group' }, row('Today'), row('Yesterday', before), el('div', { class: 'line' }, el('span', { text: 'Another day' }), shown, icon('next'), date)), done);
+  });
+}
+const askWatched = id => askWhen(byId(id).title, t => setWatched(id, t));
+const askAdd = f => askWhen(f.name, t => addFilm(f, t));
+async function addFilm(f, watchedAt = null) {
   if (byFilm(f.id)) return byFilm(f.id).id;
   const id = crypto.randomUUID();
   tick();
   // Search results lack some details; fill() completes them.
   const whole = f.mins && f.genres.length;
-  if (!await guard(() => put({ id, title: f.name, watchedAt: watched ? Date.now() : null, photo: null, added: Date.now(), extra: { imdb: f.id }, info: whole ? f : null, poster: f.poster }))) return null;
-  toast(watched ? f.name + ' marked as watched' : 'Added to My List', () => put({ id, deleted: true }));
+  if (!await guard(() => put({ id, title: f.name, watchedAt, photo: null, added: Date.now(), extra: { imdb: f.id }, info: whole ? f : null, poster: f.poster }))) return null;
+  toast(watchedAt ? watchedText(f.name, watchedAt) : 'Added to My List', () => put({ id, deleted: true }));
   fill();
   return id;
 }
-async function setWatched(id, on) {
+async function setWatched(id, watchedAt) {
   const m = byId(id);
   if (!m) return;
   tick();
   const back = { watchedAt: m.watchedAt, extra: m.extra };
-  if (await guard(() => patch(id, x => ({ ...x, watchedAt: on ? Date.now() : null, extra: { ...x.extra, pin: undefined } })))) toast(on ? m.title + ' marked as watched' : m.title + ' is back on My List', () => patch(id, x => ({ ...x, ...back })));
+  if (await guard(() => patch(id, x => ({ ...x, watchedAt, extra: { ...x.extra, pin: undefined } })))) toast(watchedAt ? watchedText(m.title, watchedAt) : m.title + ' is back on My List', () => patch(id, x => ({ ...x, ...back })));
 }
 async function removeMovie(id) {
   const { dirty, ...m } = await get(id);
@@ -576,9 +598,9 @@ function movieMenu(x, pic) {
   const v = view(x);
   if (!v) return;
   const items = [];
-  if (!v.m) items.push({ label: 'Add to My List', icon: 'plus', run: () => addFilm(v.f) }, { label: 'I’ve watched it', icon: 'seen', run: () => addFilm(v.f, true) });
-  else if (v.watchedAt) items.push({ label: 'Back to My List', icon: 'back', run: () => setWatched(v.id, false) });
-  else items.push({ label: 'Mark watched', icon: 'check', run: () => setWatched(v.id, true) }, { label: 'Watch next', icon: 'pin', run: () => pin(v.id) });
+  if (!v.m) items.push({ label: 'Add to My List', icon: 'plus', run: () => addFilm(v.f) }, { label: 'I’ve watched it', icon: 'seen', run: () => askAdd(v.f) });
+  else if (v.watchedAt) items.push({ label: 'Back to My List', icon: 'back', run: () => setWatched(v.id, null) });
+  else items.push({ label: 'Mark watched', icon: 'check', run: () => askWatched(v.id) }, { label: 'Watch next', icon: 'pin', run: () => pin(v.id) });
   items.push({ label: 'Share', icon: 'share', run: () => share(v) });
   if (v.m) items.push({ label: 'Remove', icon: 'trash', danger: true, run: () => removeMovie(v.id) });
   openMenu(pic, items, true);
@@ -678,9 +700,9 @@ function openMovie(x, source) {
     }
 
     const big = (cls, ic, label, run) => el('button', { class: 'btn ' + cls, onclick: run }, icon(ic), label);
-    const main = !v.m ? [big('white', 'plus', 'My List', () => addFilm(now().f)), big('glass', 'check', 'Watched', () => addFilm(now().f, true))]
-      : v.watchedAt ? [big('glass', 'back', 'Watch it again', () => setWatched(v.id, false))]
-      : [big('white', 'check', 'Mark watched', () => setWatched(v.id, true))];
+    const main = !v.m ? [big('white', 'plus', 'My List', () => addFilm(now().f)), big('glass', 'check', 'Watched', () => askAdd(now().f))]
+      : v.watchedAt ? [big('glass', 'back', 'Watch it again', () => setWatched(v.id, null))]
+      : [big('white', 'check', 'Mark watched', () => askWatched(v.id))];
     const circle = (ic, label, run, on) => el('button', { onclick: run, class: on ? 'on' : null }, el('i', {}, icon(ic)), label);
     const nextUp = upNext?.id === v.id;
     acts.replaceChildren(el('div', { class: 'acts' }, ...main), el('div', { class: 'circ' },
@@ -1044,7 +1066,7 @@ $('settings').onclick = openSettings;
 $('emptyRestore').onclick = () => restore();
 $('heroOpen').onclick = () => openMovie({ id: upNext.id }, $('heroOpen'));
 hold($('heroOpen'), () => movieMenu({ id: upNext.id }, $('heroOpen')));
-$('heroDone').onclick = () => setWatched(upNext.id, true);
+$('heroDone').onclick = () => askWatched(upNext.id);
 $('heroPick').onclick = () => { tick(); openPick(); };
 $('sort').onclick = () => openMenu($('sort'), Object.entries(SORTS).map(([k, label]) => ({ label, on: (prefs.sort || 'added') === k, icon: 'sort', run: () => { prefs.sort = k; keep(); render(); } })));
 

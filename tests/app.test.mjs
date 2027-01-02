@@ -98,7 +98,7 @@ test('a movie nobody knows can be added by hand', async () => {
 test('movie page: watched, stars, note, date', async () => {
   const p = await open({ saved: [old('Heat', 1)] });
   await p.click('#heroOpen'); await p.waitForSelector('.about');
-  await p.click('.acts .btn.white'); await p.waitForSelector('.rate');
+  await p.click('.acts .btn.white'); await p.click('.sheet .line:has-text("Today")'); await p.waitForSelector('.rate');
   await p.locator('.rate').scrollIntoViewIfNeeded(); const b = await p.locator('.rate .stars').boundingBox();
   await p.mouse.click(b.x + b.width * .69, b.y + b.height / 2);
   await p.fill('.note-in', 'So good'); await p.fill('.line input', '2026-12-25');
@@ -159,7 +159,7 @@ test('two devices share stars and removals; an older server loses nothing here',
   await b.click('#settings'); await b.click('.line:has-text("Sync")'); await b.fill('.sheet form input', code.toLowerCase()); await b.click('.btn:has-text("Use this code")');
   await until(async () => (await b.db()).find(m => m.title === 'Heat')?.extra.rating === 4, 'stars on the second device');
   await b.keyboard.press('Escape'); await b.keyboard.press('Escape');
-  await b.click('#heroDone');
+  await b.click('#heroDone'); await b.click('.sheet .line:has-text("Today")');
   await a.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await until(async () => { await a.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); return (await a.db()).find(m => m.title === 'Heat')?.watchedAt; }, 'watched on the first device');
   await a.done(); await b.done();
@@ -186,5 +186,17 @@ test('a theme is chosen in Settings and stays', async () => {
   await p.keyboard.press('Escape'); assert.match(await p.innerText('.line:has-text("Theme")'), /Ocean/);
   await p.reload(); await p.waitForSelector('#search:enabled');
   assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(5, 22, 38)');
+  await p.done();
+});
+test('Watched asks when, and closing the question changes nothing', async () => {
+  const p = await open({ saved: [old('Heat', 1), old('Up', 2)] }), seen = async t => { const w = (await p.db()).find(m => m.title === t).watchedAt; return w && new Date(w).toDateString(); };
+  await p.click('#heroDone'); await p.click('.sheet [aria-label=Close]'); await p.waitForTimeout(100); assert.equal(await seen('Up'), null);
+  await p.click('#heroDone'); await p.click('.sheet .line:has-text("Yesterday")');
+  await until(async () => await seen('Up') === new Date(Date.now() - 864e5).toDateString(), 'yesterday');
+  await p.click('#heroDone'); assert.equal(await p.locator('.sheet .btn').isVisible(), false);
+  await p.fill('.sheet input[type=date]', '2026-06-15'); assert.equal(await seen('Heat'), null); await p.click('.sheet .btn');
+  await until(async () => await seen('Heat') === 'Mon Jun 15 2026', 'another day');
+  await p.click('[data-tab=discover]'); await p.click('.shelf:not(:first-child) .tile:has-text("Jaws") >> nth=0'); await p.click('.acts .btn:has-text("Watched")'); await p.click('.sheet .line:has-text("Today")');
+  await until(async () => (await p.db()).some(m => m.title === 'Jaws' && m.watchedAt), 'added as watched');
   await p.done();
 });
