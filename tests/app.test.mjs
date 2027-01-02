@@ -188,15 +188,20 @@ test('a theme is chosen in Settings and stays', async () => {
   assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(5, 22, 38)');
   await p.done();
 });
-test('Watched asks when, and closing the question changes nothing', async () => {
-  const p = await open({ saved: [old('Heat', 1), old('Up', 2)] }), seen = async t => { const w = (await p.db()).find(m => m.title === t).watchedAt; return w && new Date(w).toDateString(); };
-  await p.click('#heroDone'); await p.click('.sheet [aria-label=Close]'); await p.waitForTimeout(100); assert.equal(await seen('Up'), null);
+test('Watched asks when; without a day it is still watched, and the day can be added later', async () => {
+  const p = await open({ saved: [old('Heat', 1), old('Up', 2), old('Her', 3)] }), at = async t => (await p.db()).find(m => m.title === t).watchedAt, seen = async t => new Date(await at(t)).toDateString();
+  await p.click('#heroDone'); await p.click('.sheet [aria-label=Close]');
+  await until(async () => await at('Her') === 1, 'watched without a day');
+  await p.click('#undo'); await until(async () => await at('Her') === null, 'undone');
+  await p.click('#heroDone'); await p.click('.sheet .btn:has-text("Skip the date")'); await until(async () => await at('Her') === 1, 'skipped');
+  await p.click('[data-tab=seen]'); assert.match(await p.innerText('#seen'), /No date\s*1 movie\s*Her/); assert.equal(await p.locator('#statsCard').isVisible(), false); await p.click('[data-tab=list]');
   await p.click('#heroDone'); await p.click('.sheet .line:has-text("Yesterday")');
   await until(async () => await seen('Up') === new Date(Date.now() - 864e5).toDateString(), 'yesterday');
-  await p.click('#heroDone'); assert.equal(await p.locator('.sheet .btn').isVisible(), false);
-  await p.fill('.sheet input[type=date]', '2026-06-15'); assert.equal(await seen('Heat'), null); await p.click('.sheet .btn');
+  await p.click('#heroDone'); await p.fill('.sheet input[type=date]', '2026-06-15'); assert.equal(await at('Heat'), null); await p.click('.sheet .btn:has-text("Save")');
   await until(async () => await seen('Heat') === 'Mon Jun 15 2026', 'another day');
+  await p.click('[data-tab=seen]'); await p.click('#seen .tile:has-text("Her")'); assert.match(await p.innerText('.detail .line'), /Add the date/); await p.fill('.detail input[type=date]', '2026-06-16');
+  await until(async () => await seen('Her') === 'Tue Jun 16 2026', 'day added later'); await p.keyboard.press('Escape');
   await p.click('[data-tab=discover]'); await p.click('.shelf:not(:first-child) .tile:has-text("Jaws") >> nth=0'); await p.click('.acts .btn:has-text("Watched")'); await p.click('.sheet .line:has-text("Today")');
-  await until(async () => (await p.db()).some(m => m.title === 'Jaws' && m.watchedAt), 'added as watched');
+  await until(async () => (await p.db()).some(m => m.title === 'Jaws' && m.watchedAt > 1e12), 'added as watched');
   await p.done();
 });
