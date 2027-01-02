@@ -322,6 +322,7 @@ const bigger = u => u?.replace('/poster/small/', '/poster/large/');
 
 // "In 12 days", or the year when the day isn't known.
 const until = f => { const n = wait(f); return n === Infinity ? 'Coming in ' + f.year : n === 1 ? 'Tomorrow' : 'In ' + n + ' days'; };
+const since = f => 'Since ' + new Date(f.out + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const dayOf = iso => day(new Date(iso + 'T12:00'));
 // Waited for, and out for less than two weeks.
 const fresh = m => m.info?.out && m.added < Date.parse(m.info.out) && daysTo(m.info.out) > -14;
@@ -377,7 +378,7 @@ function fillMovieCard(li, m) {
   cap.textContent = m.title;
   li.querySelector('.mini')?.remove();
   const again = views(m).length;
-  sub.textContent = m.watchedAt ? [again > 1 && 'Watched ' + times(again), !m.extra?.rating && again < 2 && dated(m.watchedAt) && day(m.watchedAt)].filter(Boolean).join('') : wait(m.info) ? until(m.info) : showing(m.info) ? 'Since ' + new Date(m.info.out + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : fresh(m) ? 'Out now' : [m.info?.year, length(m.info?.mins)].filter(Boolean).join(' · ');
+  sub.textContent = m.watchedAt ? [again > 1 && 'Watched ' + times(again), !m.extra?.rating && again < 2 && dated(m.watchedAt) && day(m.watchedAt)].filter(Boolean).join('') : wait(m.info) ? until(m.info) : showing(m.info) ? since(m.info) : fresh(m) ? 'Out now' : [m.info?.year, length(m.info?.mins)].filter(Boolean).join(' · ');
   sub.hidden = !sub.textContent;
   if (m.watchedAt && m.extra?.rating) li.firstChild.append(el('span', { class: 'stars mini', role: 'img', 'aria-label': m.extra.rating + ' stars', style: '--v:' + m.extra.rating }));
 }
@@ -612,9 +613,12 @@ function library({ at, genres, more, list, has, own, card, wide, names, kind }) 
       soon.replaceChildren(...all.length ? [shelf('Coming soon', all.slice(0, 80).map(f => { const c = card({ genres: [], rating: 0, ...f }); c.querySelector('.sub').replaceWith(...soonText(f).map(text => el('span', { class: 'sub', text }))); return c; }))] : []);
       if (at) soon.querySelector('.reel').scrollLeft = at;
     }).catch(e => console.error(e));
+    // The best known first: the library's popular list, then the year's.
+    const cinema = kind === 'movie' ? [...new Map([...top, ...fresh, ...before].filter(f => showing(f)).map(f => [f.id, f])).values()].slice(0, 20) : [];
     const head = [...top.slice(0, 20).filter(f => f.back && !has(f.id)), ...top].slice(0, 6);
     rows.replaceChildren(...[
       shelf('', [...new Set(head)].map(f => wide(f)), true),
+      cinema.length && shelf('In theaters', cinema.map(f => { const c = card(f); c.querySelector('.sub').textContent = since(f); return c; })),
       soon,
       liked.length > 3 && shelf('Because of what you like', cards(liked)),
       top.length && shelf('Popular now', cards(top.slice(0, 20))),
