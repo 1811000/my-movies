@@ -138,6 +138,7 @@ test('pick for me lands on a movie from the list; a mood narrows it', async () =
 test('discover, genres, similar films, numbers, sorting', async () => {
   const p = await open({ saved: [old('Heat', 1, { watchedAt: Date.UTC(2026, 11, 20), extra: { rating: 4 } }), old('Up', 2), old('Her', 3), old('Alien', 4)] });
   await until(async () => (await p.db()).every(m => m.info), 'details');
+  assert.match(await p.innerText('#statsBtn'), /2 hours/); await p.click('#statsBtn'); await p.waitForSelector('.nums'); await p.keyboard.press('Escape');
   await p.click('#sort'); await p.click('.menu button:has-text("A to Z")'); assert.match(await p.innerText('#todo'), /^Her[\s\S]*Up/);
   await p.click('[data-tab=discover]'); await p.waitForSelector('.shelf h2:has-text("Because of what you like")');
   await p.click('#genres .chip:has-text("Horror")'); await p.waitForSelector('#genreGrid .card'); assert.ok(await p.locator('#genreGrid .card').count() >= 4);

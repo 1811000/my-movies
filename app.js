@@ -393,11 +393,13 @@ function render() {
     n.querySelector('.month span').textContent = plural(x.list.length, 'movie');
     keyed(n.lastChild, x.list, m => m.id, movieCard, fillMovieCard);
   });
-  $('statsCard').hidden = !seen.length;
+  $('statsCard').hidden = $('statsBtn').hidden = !seen.length;
   if (seen.length) {
     const s = stats(seen);
     $('statsCard').replaceChildren(el('span', {}, el('b', { text: 'Your watch time' }), plural(s.total, 'movie') + (s.hours ? ', ' + plural(s.hours, 'hour') : '') + (s.average ? ', ' + s.average.toFixed(1) + '★ average' : '')), icon('next'));
-    $('statsCard').onclick = () => openStats();
+    $('statsBtn').replaceChildren(el('i', { text: '🍿', 'aria-hidden': 'true' }), s.hours ? plural(s.hours, 'hour') : plural(s.total, 'movie'));
+    $('statsBtn').setAttribute('aria-label', 'Your watch time: ' + plural(s.total, 'movie') + ', ' + plural(s.hours, 'hour'));
+    $('statsBtn').onclick = $('statsCard').onclick = () => openStats();
   }
   for (const n of document.querySelectorAll('[data-film]')) markQuick(n);
   for (const l of layers) l.update?.();

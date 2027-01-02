@@ -52,6 +52,7 @@ a{color:inherit;text-decoration:none}
 .bar-t{position:absolute;top:calc(var(--t) + 11px);left:0;right:0;text-align:center;font-weight:600;opacity:0;transform:translateY(6px);transition:opacity .2s,transform .2s}
 .page.scrolled .bar::before,.page.scrolled .bar-t{opacity:1;transform:none}
 .top-btn{position:fixed;z-index:6;top:calc(var(--t) + 6px);right:var(--side)}
+.top-stats{position:fixed;z-index:6;top:calc(var(--t) + 6px);left:var(--side);display:flex;align-items:center;gap:7px;height:44px;padding:0 15px 0 12px;border-radius:22px;font-size:15px;font-weight:600}.top-stats i{font-style:normal;font-size:20px}
 .big{padding:calc(var(--t) + 50px) var(--side) 12px;font-size:34px;line-height:1.1;font-weight:700;letter-spacing:-.02em}
 .head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px var(--side) 4px}
 .head h1{font-size:28px;font-weight:700;letter-spacing:-.02em}
