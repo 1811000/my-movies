@@ -149,3 +149,23 @@ export function cleanExtra(e) {
   if (seen.length) o.seen = seen;
   return o;
 }
+
+/* Parts of the same story. */
+const ROMAN = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 }, NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+// "Dune: Part Two" is part 2 of "dune", "Iron Man" part 1 of "iron man". Big numbers belong to the name, as in Blade Runner 2049.
+export function part(name) {
+  const t = norm(name.replace(/[:–—-]/g, ' ')).trim(), m = t.match(/^(.+?) (?:(?:part|chapter|vol|volume) )?(\d{1,2}|[ivx]+|one|two|three|four|five|six)$/), n = m && (ROMAN[m[2]] || NUMBERS[m[2]] || +m[2]);
+  return n ? { base: m[1], n } : { base: t, n: 1 };
+}
+// The smallest series a film is in is its own. Bigger ones are lists, studios or whole universes. `rows` are [series, film].
+export function ownSeries(rows, id) {
+  const all = new Map();
+  for (const [s, f] of rows) all.set(s, (all.get(s) || new Set()).add(f));
+  const own = [...all.values()].filter(x => x.has(id) && x.size > 1 && x.size <= 12).sort((a, b) => a.size - b.size)[0];
+  return own ? [...own].filter(x => x !== id) : [];
+}
+// What comes after this film first, in order, then what came before it. `next` is the one known to follow.
+export function inOrder(film, parts, next) {
+  const at = f => f.out || (f.year ? f.year + '-99' : '9999'), mine = at(film), by = (a, b) => at(a).localeCompare(at(b)), later = parts.filter(f => at(f) > mine || f.id === next).sort(by);
+  return [...later.filter(f => f.id === next), ...later.filter(f => f.id !== next), ...parts.filter(f => !later.includes(f)).sort(by)];
+}
