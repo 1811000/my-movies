@@ -50,10 +50,14 @@ export function count(list) {
   return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
+// A movie watched on an unknown day keeps the smallest time there is, which the sync server and older versions accept as watched.
+export const NO_DATE = 1, dated = t => t > 1e9;
+
+// Without a year: everything ever watched, movies without a date included.
 export function stats(movies, year) {
-  const all = movies.filter(m => m.watchedAt && new Date(m.watchedAt).getFullYear() === year), rated = all.filter(m => m.extra?.rating);
+  const all = movies.filter(m => m.watchedAt && (!year || (dated(m.watchedAt) && new Date(m.watchedAt).getFullYear() === year))), rated = all.filter(m => m.extra?.rating);
   const months = Array(12).fill(0);
-  for (const m of all) months[new Date(m.watchedAt).getMonth()]++;
+  for (const m of all) if (dated(m.watchedAt)) months[new Date(m.watchedAt).getMonth()]++;
   return {
     total: all.length, hours: Math.round(all.reduce((s, m) => s + (m.info?.mins || 0), 0) / 60),
     average: rated.length ? rated.reduce((s, m) => s + m.extra.rating, 0) / rated.length : 0, months,

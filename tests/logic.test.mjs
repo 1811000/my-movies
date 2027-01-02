@@ -33,6 +33,8 @@ test('the year in numbers', () => {
   const at = (y, m) => new Date(y, m, 5).getTime();
   const s = stats([{ title: 'A', watchedAt: at(2026, 0), extra: { rating: 4 }, info: film('A', { genres: ['Drama'] }) }, { title: 'B', watchedAt: at(2026, 11), extra: { rating: 5 } }, { title: 'C', watchedAt: at(2025, 1) }, { title: 'D', watchedAt: null }], 2026);
   assert.deepEqual([s.total, s.hours, s.average, s.months[0], s.months[11], s.best.title], [2, 2, 4.5, 1, 1, 'B']);
+  const list = [{ title: 'A', watchedAt: at(2026, 0), info: film('A', { mins: 120 }) }, { title: 'N', watchedAt: 1, info: film('N', { mins: 180 }) }, { title: 'D', watchedAt: null, info: film('D') }];
+  assert.deepEqual([stats(list).total, stats(list).hours, stats(list, 2026).hours, stats(list, 1970).total], [2, 5, 2, 0]);
 });
 test('suggestions follow taste and skip what is already here', () => {
   const mine = [{ title: 'X', extra: { imdb: 'tt10', rating: 5 }, info: film('X', { genres: ['Horror'] }) }, { title: 'Y', extra: { rating: 1 }, info: film('Y', { genres: ['Romance'] }) }];
