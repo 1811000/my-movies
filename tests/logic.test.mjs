@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace, wait, trimShow, progress, readShows } from '../logic.js';
+import { norm, minutes, length, trim, match, arrange, stats, suggest, fits, readBackup, cleanExtra, views, withViews, pace, wait, trimShow, progress, readShows, part, ownSeries, inOrder } from '../logic.js';
 
 const film = (name, more) => ({ id: 'tt1', name, year: '2000', genres: [], rating: 7, mins: 100, director: [], ...more });
 test('titles and lengths', () => {
@@ -70,4 +70,14 @@ test('a series knows the next episode', () => {
   assert.equal(progress({ info: { ...info, going: false, eps: info.eps.slice(0, 2) }, done: { '1-1': 1, '1-2': 1 } }, now).kind, 'done');
   assert.deepEqual(readShows('{}'), []);
   assert.deepEqual(readShows(JSON.stringify({ series: [{ id: 'tt5', title: 'S', added: 9, done: { '1-1': 5, bad: 1 } }, { id: 'x' }] })), [{ id: 'tt5', title: 'S', added: 9, poster: null, info: null, done: { '1-1': 5 } }]);
+});
+
+test('the other parts of a film', () => {
+  assert.deepEqual(['Dune: Part Two', 'Iron Man 2', 'The Godfather Part II', 'Blade Runner 2049', '1917'].map(n => part(n)), [{ base: 'dune', n: 2 }, { base: 'iron man', n: 2 }, { base: 'the godfather', n: 2 }, { base: 'blade runner 2049', n: 1 }, { base: '1917', n: 1 }]);
+  const studio = Array.from({ length: 30 }, (_, i) => ['studio', 'x' + i]);
+  assert.deepEqual(ownSeries([...studio, ['studio', 'a'], ['own', 'a'], ['own', 'b'], ['own', 'c']], 'a'), ['b', 'c']);
+  assert.deepEqual(ownSeries([...studio, ['studio', 'a']], 'a'), []);
+  const f = (id, out) => ({ id, out }), all = [f('1', '2001-01-01'), f('3', '2007-01-01'), f('4', '2010-01-01')];
+  assert.deepEqual(inOrder(f('2', '2004-01-01'), all).map(x => x.id), ['3', '4', '1']);
+  assert.deepEqual(inOrder(f('2', '2004-01-01'), all, '4').map(x => x.id), ['4', '3', '1']);
 });
