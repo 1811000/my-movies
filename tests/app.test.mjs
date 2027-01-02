@@ -196,6 +196,9 @@ test('a yearly goal and the card to share', async () => {
   await p.click('[data-tab=seen]'); await p.click('#goalCard'); await p.click('.sheet .btn:has-text("−10")'); await p.click('.sheet .btn:has-text("Save goal")');
   assert.match(await p.innerText('#goalCard'), /1 of 40 movies/);
   await p.reload(); await p.click('[data-tab=seen]'); assert.match(await p.innerText('#goalCard'), /1 of 40 movies/);
+  await p.click('#goalCard'); await p.waitForSelector('.sheet .hit'); assert.equal(await p.locator('.sheet .hit').count(), 1); assert.match(await p.innerText('.sheet'), /1 of 40[\s\S]*Heat[\s\S]*Watched /);
+  await p.click('.sheet .hit .tile'); await p.waitForSelector('.detail'); await p.click('.detail .top-x.l'); await p.waitForSelector('.detail', { state: 'detached' });
+  await p.click('.sheet .chip:has-text("Change goal")'); await p.click('.sheet .btn:has-text("+1") >> nth=0'); await p.click('.sheet .btn:has-text("Save goal")'); await until(async () => /1 of 41 movies/.test(await p.innerText('#goalCard')), 'goal changed'); await p.waitForSelector('.sheet', { state: 'detached' });
   await p.click('#statsCard'); await p.click('.sheet .btn.wide'); await p.waitForSelector('.year-card[src^="data:image/png"]');
   const got = p.waitForEvent('download'); await p.locator('.sheet').last().locator('.btn:has-text("Share")').click(); assert.match((await got).suggestedFilename(), /^popcorn-.*png$/);
   await p.done();
@@ -376,6 +379,7 @@ test('a theme is chosen in Settings and stays', async () => {
 });
 test('Watched asks when; without a day it is still watched, and the day can be added later', async () => {
   const p = await open({ saved: [old('Heat', 1), old('Up', 2), old('Her', 3)] }), at = async t => (await p.db()).find(m => m.title === t).watchedAt, seen = async t => new Date(await at(t)).toDateString();
+  await until(async () => (await p.db()).every(m => m.info), 'details, which the hours below need');
   await p.click('#heroDone'); await p.click('.sheet [aria-label=Close]');
   await until(async () => await at('Her') === 1, 'watched without a day');
   await p.click('#undo'); await until(async () => await at('Her') === null, 'undone');
