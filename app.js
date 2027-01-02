@@ -609,23 +609,33 @@ function showLine(x) {
   if (p.next) return epName(p.next) + (p.next.name ? ' · ' + p.next.name : '');
   return p.soon ? epName(p.soon) + ' · ' + airs(p.soon.at) : x.info.eps.length ? 'Waiting for news' : 'No episodes listed yet';
 }
-function showRow() {
-  const pic = el('span', { class: 'pic', 'aria-hidden': 'true' }), name = el('b'), line = el('span', { class: 'sub' }), bar = el('i', { class: 'way' }, el('i'));
-  return el('div', { class: 'hit show' }, el('button', { class: 'tile' }, pic, el('span', {}, name, line, bar)), el('button', { class: 'quick' }, el('span', {}, icon('check'))));
+// A series as a picture: wide with its logo, or its poster. The line, the way bar and the tick sit on it.
+function showTile(wide, big) {
+  const pic = el('span', { class: 'pic', 'aria-hidden': 'true' });
+  const n = el('div', { class: 'show art' + (wide ? ' wide-art' : '') + (big ? ' big-art' : '') }, el('button', { class: 'tile' }, pic, el('span', { class: 'shade' }), el('span', { class: 'on-art' }, el('b'), el('span', { class: 'sub' }), el('i', { class: 'way' }, el('i')))), el('button', { class: big ? 'btn white' : 'quick' }));
+  n.wide = wide; n.big = big;
+  return n;
 }
-function fillShowRow(n, x) {
-  const p = progress(x), [tile, tickIt] = n.children, text = tile.lastChild.children;
-  setPic(tile.firstChild, x.info?.poster || x.poster, x.title);
-  text[0].textContent = x.title; text[1].textContent = showLine(x);
-  text[2].firstChild.style.width = (p.aired ? p.count / p.aired * 100 : 0) + '%';
-  tile.onclick = () => openShow({ id: x.id });
-  tickIt.hidden = !p.next;
-  if (p.next) { tickIt.setAttribute('aria-label', 'Mark ' + x.title + ' ' + epName(p.next) + ' watched'); tickIt.onclick = () => tickEpisode(x.id, p.next); }
+function fillShowTile(n, x) {
+  const p = progress(x), [tile, go] = n.children, on = tile.lastChild, name = on.querySelector('b'), line = on.querySelector('.sub'), way = on.querySelector('.way'), f = x.info;
+  setPic(tile.firstChild, n.wide ? f?.back : bigger(f?.poster || x.poster), x.title);
+  name.textContent = x.title;
+  line.textContent = n.wide || !f ? showLine(x) : p.kind === 'done' ? plural(p.count, 'episode') : p.soon ? airs(p.soon.at) : 'No day yet';
+  if (n.big && f?.logo && n.logo !== f.logo) { n.logo = f.logo; const l = el('img', { class: 'logo', alt: '' }); l.onload = () => { n.querySelector('.on-art .logo')?.remove(); n.classList.add('haslogo'); name.before(l); }; l.src = f.logo; }
+  way.hidden = p.kind !== 'watch'; way.firstChild.style.width = (p.aired ? p.count / p.aired * 100 : 0) + '%';
+  tile.setAttribute('aria-label', x.title + ', ' + showLine(x)); tile.onclick = () => openShow({ id: x.id });
+  go.hidden = !p.next;
+  if (p.next) { go.replaceChildren(...(n.big ? [icon('check'), 'Watched ' + epName(p.next)] : [el('span', {}, icon('check'))])); go.setAttribute('aria-label', 'Mark ' + x.title + ' ' + epName(p.next) + ' watched'); go.onclick = () => tickEpisode(x.id, p.next); }
 }
 function drawShows() {
   const last = x => Math.max(x.added, ...Object.values(x.done)), all = shows.map(x => [x, progress(x)]), of = kind => all.filter(a => a[1].kind === kind).map(a => a[0]);
   const sets = [['watch', 'Watch next', of('watch').sort((a, b) => last(b) - last(a))], ['wait', 'New episodes coming', of('wait').sort((a, b) => (progress(a).soon?.at || 1e15) - (progress(b).soon?.at || 1e15))], ['done', 'Finished', of('done').sort((a, b) => last(b) - last(a))]].filter(s => s[2].length);
-  keyed($('shows'), sets, s => s[0], s => el('section', {}, el('div', { class: 'month' }, el('h2', { text: s[1] }), el('span')), el('div')), (n, s) => { n.querySelector('.month span').textContent = s[2].length; keyed(n.lastChild, s[2], x => x.id, showRow, fillShowRow); });
+  // The series watched last is the big picture; the others to watch follow in a row under it.
+  const [now, ...others] = sets[0]?.[0] === 'watch' ? sets.shift()[2] : [];
+  if (others.length) sets.unshift(['watch', 'Watch next', others]);
+  if (now) sets.unshift(['hero', '', [now]]);
+  keyed($('shows'), sets, s => s[0], s => el('section', { class: 'set ' + s[0] }, s[1] ? el('div', { class: 'month' }, el('h2', { text: s[1] }), el('span')) : '', el('div', { class: 'set-in' })),
+    (n, s) => { if (s[1]) n.querySelector('.month span').textContent = s[2].length; keyed(n.lastChild, s[2], x => x.id, () => showTile(s[0] === 'hero' || s[0] === 'watch', s[0] === 'hero'), fillShowTile); });
   $('noShows').hidden = shows.length > 0;
   const eps = all.reduce((n, a) => n + a[1].count, 0), hours = Math.round(all.reduce((n, a) => n + a[1].count * (a[0].info?.mins || 0), 0) / 60);
   $('showTotal').hidden = !eps;
@@ -1335,6 +1345,8 @@ function openThemes() {
 function openSettings() {
   openSheet('Settings', (box, close) => {
     const row = (ic, label, run, side) => el('button', { class: 'line', onclick: run }, icon(ic), el('span', { text: label }), side || icon('next'));
+    const version = el('p', { class: 'soft', style: 'font-size:13px;margin-top:10px' });
+    globalThis.caches?.keys().then(k => { const v = k.map(x => x.match(/^my-movies-v(\d+)$/)?.[1]).filter(Boolean).sort((a, b) => b - a)[0]; if (v) version.textContent = 'Version ' + v + '. Popcorn updates itself.'; }).catch(() => {});
     const themeSide = el('span', { class: 'soft', text: THEMES[themeNow()] });
     const syncSide = el('span', { class: 'soft', text: '' });
     get(SYNC).then(me => { syncSide.textContent = me ? 'On' : 'Off'; });
@@ -1342,7 +1354,7 @@ function openSettings() {
     box.append(el('div', { class: 'group' }, row('theme', 'Theme', openThemes, themeSide)),
       el('div', { class: 'group' }, row('sync', 'Sync your devices', openSync, syncSide)),
       el('div', { class: 'group' }, row('share', 'Save a backup', backup), row('back', 'Bring back a backup', () => restore(close))),
-      el('p', { class: 'soft', style: 'font-size:13px;line-height:1.45', text: 'Your movies and series are stored on this device. Syncing covers movies only; a backup has both. Posters, ratings and details come from Cinemeta, using IMDb ratings. Only the title you search for is sent.' }));
+      el('p', { class: 'soft', style: 'font-size:13px;line-height:1.45', text: 'Your movies and series are stored on this device. Syncing covers movies only; a backup has both. Posters, ratings and details come from Cinemeta, using IMDb ratings. Only the title you search for is sent.' }), version);
   });
 }
 function restore(done) {
@@ -1454,12 +1466,15 @@ const wake = () => { if (document.hidden) return renew(); refresh().then(fill).t
 document.addEventListener('visibilitychange', wake);
 window.addEventListener('online', wake);
 setInterval(() => { if (!document.hidden) sync(); }, 30000);
+// Looks for a new version on coming back (wake) and every minute while the app stays open.
+setInterval(() => { if (!document.hidden && navigator.onLine) reg?.update().catch(() => {}); }, 60000);
+window.addEventListener('pageshow', e => { if (e.persisted) wake(); });
 for (const n of ['touchstart', 'touchmove', 'pointerdown', 'scroll']) document.addEventListener(n, () => { lastTouch = Date.now(); }, { passive: true, capture: true });
 // A new version loads as soon as nothing is going on: nothing open, no Undo waiting, no finger on the page.
 function renew() {
   if (!newVersion || layers.length || $('toast').classList.contains('show') || typing() || filling || (!document.hidden && Date.now() - lastTouch < 1500)) return;
   clearInterval(newVersion); newVersion = 0;
-  try { sessionStorage.setItem('my-movies.tab', tab); } catch { /* opens on My List */ }
+  try { sessionStorage.setItem('my-movies.tab', JSON.stringify({ tab, half, top: pages[tab].scrollTop })); } catch { /* opens on My List */ }
   location.reload();
 }
 if (navigator.serviceWorker) {
@@ -1471,7 +1486,17 @@ readAllShows().catch(console.error).then(refresh).then(() => {
   ready = true;
   $('search').disabled = false;
   render();
-  try { const t = sessionStorage.getItem('my-movies.tab'); sessionStorage.removeItem('my-movies.tab'); if (pages[t] && t !== tab) show(t); } catch { /* stay on My List */ }
+  try {
+    // Just updated: back to the same place, with a word about it.
+    const was = JSON.parse(sessionStorage.getItem('my-movies.tab'));
+    sessionStorage.removeItem('my-movies.tab');
+    if (was) {
+      if (was.half === 'find') half = 'find';
+      if (pages[was.tab] && was.tab !== tab) show(was.tab);
+      pages[tab].scrollTop = was.top || 0;
+      toast('Popcorn just updated');
+    }
+  } catch { /* stay on My List */ }
   sync();
   fill().then(tellReleased);
 }).catch(e => { console.error(e); ready = true; render(); $('emptyHead').textContent = 'This browser can’t save movies'; $('emptyText').textContent = 'Private browsing may be on.'; });

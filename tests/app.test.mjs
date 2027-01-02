@@ -208,7 +208,7 @@ test('an awaited film that is out is told once, on opening', async () => {
 test('series: add, tick episodes, catch up, back up', async () => {
   const p = await open({ saved: [old('Heat', 1)] });
   await p.click('[data-tab=series]'); await p.click('#showAdd'); await p.keyboard.type('sev'); await p.waitForSelector('.find .hit:has-text("Severance")'); await p.click('.find .hit .quick'); await p.click('.find-top .text-btn');
-  await p.waitForSelector('.show:has-text("S1 E1 · Good News")'); await p.click('.show .quick'); await p.waitForSelector('.show:has-text("S1 E2 · Half Loop")');
+  await p.waitForSelector('.show:has-text("S1 E1 · Good News")'); await p.click('.big-art .btn:has-text("Watched S1 E1")'); await p.waitForSelector('.show:has-text("S1 E2 · Half Loop")');
   await p.click('.show .tile'); await p.click('.sheet .chip:has-text("Season 2")'); await p.click('.ep:has-text("Hello")'); await p.click('#undo:has-text("Yes")');
   await p.waitForSelector('.sheet:has-text("3 of 3")'); assert.equal(await p.locator('.ep:has-text("Later")').isDisabled(), true); assert.equal(await p.locator('.ep:has-text("Special")').count(), 0);
   await p.keyboard.press('Escape'); await p.waitForSelector('#shows:has-text("New episodes coming")'); assert.match(await p.innerText('#showTotal'), /3 episodes watched, 3 hours/);
@@ -225,7 +225,8 @@ test('series have their own Discover', async () => {
   await p.click('#showBrowse'); await p.waitForSelector('#showRows h2:has-text("New series")'); assert.match(await p.innerText('#showRows'), /Popular now[\s\S]*Loved by everyone/);
   await p.click('#showGenres .chip:has-text("Crime")'); await p.waitForSelector('#showGrid .card'); assert.equal(await p.locator('#showGrid .card').count(), 1);
   await p.click('#showGrid .quick'); await p.waitForSelector('#showGrid .quick.in'); await p.click('#showGenres .chip:has-text("Crime")'); await p.waitForSelector('#showRows:visible');
-  await p.click('#halves button:has-text("My series")'); await p.waitForSelector('.show:has-text("Sherlock")');
+  await p.click('#halves button:has-text("My series")'); await p.waitForSelector('.show:has-text("Sherlock")'); await p.click('#search'); await p.click('.find .hit:has-text("Severance") .quick'); await p.click('.find-top .text-btn');
+  await p.waitForSelector('.set.watch .show'); await p.click('.set.watch .show:has-text("Severance") .quick, .set.hero .show:has-text("Severance") .btn'); await p.waitForSelector('.set.hero:has-text("Severance")');
   await p.click('#halves button:has-text("Discover")'); await p.click('[data-tab=list]'); await p.click('[data-tab=series]'); assert.equal(await p.locator('#seriesFind:visible').count(), 1);
   await p.click('[data-tab=discover]'); await p.waitForSelector('#filmRows h2:has-text("New movies")'); assert.equal((await p.db()).length, 1);
   await p.done();
