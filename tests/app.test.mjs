@@ -149,6 +149,16 @@ test('discover, genres, similar films, numbers, sorting', async () => {
   const genre = p.locator('.sheet h3:has-text("genres") + .group .line >> nth=0'); await genre.click(); await p.locator('.sheet').last().locator('.hit .tile').click(); await p.waitForSelector('.detail'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
   await p.done();
 });
+test('the popcorn time follows the year chosen in the stats', async () => {
+  const p = await open({ saved: [old('Heat', 1, { watchedAt: Date.UTC(2027, 0, 1, 12) }), old('Up', 2, { watchedAt: Date.UTC(2026, 5, 1) }), old('Alien', 3, { watchedAt: 1 }), old('Her', 4)] });
+  await until(async () => (await p.db()).every(m => m.info), 'details');
+  const time = () => p.innerText('#statsBtn'), all = await time(); assert.doesNotMatch(all, / in /);
+  await p.click('#statsBtn'); await p.click('.sheet .chip:has-text("2027")');
+  const hours = (await p.innerText('.nums button >> nth=1')).match(/\d+/)[0]; assert.match(await time(), new RegExp('\\b' + hours + ' hours? in 2027')); assert.ok(parseInt(all.match(/\d+/)[0]) > +hours);
+  await p.reload(); await p.waitForSelector('#statsBtn:visible'); assert.match(await time(), /in 2027/);
+  await p.click('#statsBtn'); await p.click('.sheet .chip:has-text("All time")'); assert.equal(await time(), all);
+  await p.done();
+});
 test('without internet the list opens and movies can still be added', async () => {
   const p = await open({ saved: [old('Heat', 1)], online: false });
   assert.equal(await p.innerText('#heroTitle'), 'Heat');

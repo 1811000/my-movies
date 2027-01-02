@@ -395,10 +395,10 @@ function render() {
   });
   $('statsCard').hidden = $('statsBtn').hidden = !seen.length;
   if (seen.length) {
-    const s = stats(seen);
-    $('statsCard').replaceChildren(el('span', {}, el('b', { text: 'Your watch time' }), plural(s.total, 'movie') + (s.hours ? ', ' + plural(s.hours, 'hour') : '') + (s.average ? ', ' + s.average.toFixed(1) + '★ average' : '')), icon('next'));
-    $('statsBtn').replaceChildren(el('i', { text: '🍿', 'aria-hidden': 'true' }), s.hours ? plural(s.hours, 'hour') : plural(s.total, 'movie'));
-    $('statsBtn').setAttribute('aria-label', 'Your watch time: ' + plural(s.total, 'movie') + ', ' + plural(s.hours, 'hour'));
+    const y = statsYear(), s = stats(seen, y), when = y ? ' in ' + y : '';
+    $('statsCard').replaceChildren(el('span', {}, el('b', { text: 'Your watch time' + when }), plural(s.total, 'movie') + (s.hours ? ', ' + plural(s.hours, 'hour') : '') + (s.average ? ', ' + s.average.toFixed(1) + '★ average' : '')), icon('next'));
+    $('statsBtn').replaceChildren(el('i', { text: '🍿', 'aria-hidden': 'true' }), (s.hours ? plural(s.hours, 'hour') : plural(s.total, 'movie')) + when);
+    $('statsBtn').setAttribute('aria-label', 'Your watch time' + when + ': ' + plural(s.total, 'movie') + ', ' + plural(s.hours, 'hour'));
     $('statsBtn').onclick = $('statsCard').onclick = () => openStats();
   }
   for (const n of document.querySelectorAll('[data-film]')) markQuick(n);
@@ -957,17 +957,16 @@ function openPick() {
 }
 
 /* ---------- the year in numbers: every number opens the movies behind it ---------- */
+const statsYears = () => [...new Set(movies.filter(m => dated(m.watchedAt)).map(m => new Date(m.watchedAt).getFullYear()))].sort((a, b) => b - a);
+const statsYear = () => statsYears().includes(prefs.year) ? prefs.year : 0;   // the year chosen in the stats; 0 is all time
 function openStats() {
   openSheet('Your movies', box => {
-    let year = 0;
     const draw = () => {
-      const years = [...new Set(movies.filter(m => dated(m.watchedAt)).map(m => new Date(m.watchedAt).getFullYear()))].sort((a, b) => b - a);
-      if (!years.includes(year)) year = 0;
-      const y = year, s = stats(movies, y), most = Math.max(...s.months), title = t => y ? t + ', ' + y : t;
+      const years = statsYears(), y = statsYear(), s = stats(movies, y), most = Math.max(...s.months), title = t => y ? t + ', ' + y : t;
       const behind = (t, fits, sort, side) => () => { tick(); openBehind(t, () => watched(movies, y).filter(fits).sort(sort), side); };
       const num = (v, t, run) => el('button', { disabled: run ? null : '', onclick: run }, el('b', { text: v }), t);
       const list = (head, rows) => rows.length ? [el('h3', { class: 'soft', style: 'font-size:15px;margin-bottom:6px', text: head }), el('div', { class: 'group' }, ...rows.map(([n, c, run]) => el('button', { class: 'line', onclick: run }, el('span', { text: n }), el('span', { class: 'soft', text: c }), icon('next'))))] : [];
-      box.replaceChildren(...(years.length ? [el('div', { class: 'chips', style: 'margin:0 -20px;padding-inline:20px' }, ...[0, ...years].map(v => el('button', { class: 'chip', text: v || 'All time', 'aria-pressed': v === y, onclick: () => { tick(); year = v; draw(); } })))] : []),
+      box.replaceChildren(...(years.length ? [el('div', { class: 'chips', style: 'margin:0 -20px;padding-inline:20px' }, ...[0, ...years].map(v => el('button', { class: 'chip', text: v || 'All time', 'aria-pressed': v === y, onclick: () => { tick(); prefs.year = v; keep(); render(); } })))] : []),
         el('div', { class: 'nums' },
           num(s.total, s.total === 1 ? 'movie' : 'movies', s.total ? behind(title('Watched'), () => true, newest, watchDay) : null),
           num(s.hours, s.hours === 1 ? 'hour' : 'hours', s.hours ? behind(title('Longest first'), m => m.info?.mins, (a, b) => b.info.mins - a.info.mins, m => length(m.info.mins)) : null),
