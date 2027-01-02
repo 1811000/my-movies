@@ -622,10 +622,30 @@ function fillShowRow(n, x) {
   tickIt.hidden = !p.next;
   if (p.next) { tickIt.setAttribute('aria-label', 'Mark ' + x.title + ' ' + epName(p.next) + ' watched'); tickIt.onclick = () => tickEpisode(x.id, p.next); }
 }
+// A series as a picture: wide with its logo, or its poster. The line, the way bar and the tick sit on it.
+function showTile(wide, big) {
+  const pic = el('span', { class: 'pic', 'aria-hidden': 'true' });
+  const n = el('div', { class: 'show art' + (wide ? ' wide-art' : '') + (big ? ' big-art' : '') }, el('button', { class: 'tile' }, pic, el('span', { class: 'shade' }), el('span', { class: 'on-art' }, el('b'), el('span', { class: 'sub' }), el('i', { class: 'way' }, el('i')))), el('button', { class: big ? 'btn white' : 'quick' }));
+  n.wide = wide; n.big = big;
+  return n;
+}
+function fillShowTile(n, x) {
+  const p = progress(x), [tile, go] = n.children, on = tile.lastChild, name = on.querySelector('b'), line = on.querySelector('.sub'), way = on.querySelector('.way'), f = x.info;
+  setPic(tile.firstChild, n.wide ? f?.back : bigger(f?.poster || x.poster), x.title);
+  name.textContent = x.title; line.textContent = showLine(x);
+  if (n.big && f?.logo && n.logo !== f.logo) { n.logo = f.logo; const l = el('img', { class: 'logo', alt: '' }); l.onload = () => { n.querySelector('.on-art .logo')?.remove(); n.classList.add('haslogo'); name.before(l); }; l.src = f.logo; }
+  way.hidden = p.kind !== 'watch'; way.firstChild.style.width = (p.aired ? p.count / p.aired * 100 : 0) + '%';
+  tile.setAttribute('aria-label', x.title + ', ' + showLine(x)); tile.onclick = () => openShow({ id: x.id });
+  go.hidden = !p.next;
+  if (p.next) { go.replaceChildren(...(n.big ? [icon('check'), 'Watched ' + epName(p.next)] : [el('span', {}, icon('check'))])); go.setAttribute('aria-label', 'Mark ' + x.title + ' ' + epName(p.next) + ' watched'); go.onclick = () => tickEpisode(x.id, p.next); }
+}
 function drawShows() {
   const last = x => Math.max(x.added, ...Object.values(x.done)), all = shows.map(x => [x, progress(x)]), of = kind => all.filter(a => a[1].kind === kind).map(a => a[0]);
   const sets = [['watch', 'Watch next', of('watch').sort((a, b) => last(b) - last(a))], ['wait', 'New episodes coming', of('wait').sort((a, b) => (progress(a).soon?.at || 1e15) - (progress(b).soon?.at || 1e15))], ['done', 'Finished', of('done').sort((a, b) => last(b) - last(a))]].filter(s => s[2].length);
-  keyed($('shows'), sets, s => s[0], s => el('section', {}, el('div', { class: 'month' }, el('h2', { text: s[1] }), el('span')), el('div')), (n, s) => { n.querySelector('.month span').textContent = s[2].length; keyed(n.lastChild, s[2], x => x.id, showRow, fillShowRow); });
+  const B = prefs.look === 'B';
+  keyed($('shows'), sets.flatMap(s => s[0] === 'watch' && !B && s[2].length > 1 ? [['hero', '', s[2].slice(0, 1)], [s[0], s[1], s[2].slice(1)]] : [s[0] === 'watch' && !B ? ['hero', '', s[2]] : s]), s => s[0],
+    s => el('section', { class: 'set ' + s[0] + (B ? ' b' : ' a') }, s[1] ? el('div', { class: 'month' }, el('h2', { text: s[1] }), el('span')) : '', el('div', { class: 'set-in' })),
+    (n, s) => { if (s[1]) n.querySelector('.month span').textContent = s[2].length; keyed(n.lastChild, s[2], x => x.id, () => showTile(s[0] === 'hero' || (s[0] === 'watch' && !B), s[0] === 'hero'), fillShowTile); });
   $('noShows').hidden = shows.length > 0;
   const eps = all.reduce((n, a) => n + a[1].count, 0), hours = Math.round(all.reduce((n, a) => n + a[1].count * (a[0].info?.mins || 0), 0) / 60);
   $('showTotal').hidden = !eps;
